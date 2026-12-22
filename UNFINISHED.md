@@ -1,0 +1,101 @@
+# 未完成功能与已知限制（如实说明）
+
+当前版本：**v4.0.0（VS Code PE 轻量在线工具链版）**。本文档把「已完成」「明确没有做」「做了但未在真机验证」「已知边界」分开列清楚。
+
+---
+
+## v3.0 新增已完成（代码已写入并通过编译 / 主机侧测试）
+
+- 精简 APK 至约 4 MB（移除 `assets/toolchain.pak`）；首次启动弹窗询问下载工具链，点击后一次性完成「4 线程分段 Range 加速下载 → gzip 校验 → 流式解压约 2.9 GB → 删除 1 GB 压缩包」，流程不可取消、失败保留断点续传，双 CDN 镜像 + 自定义源。
+- 纯 Java `DownloadEngine`：多线程分段/断点续传/镜像轮换/不支持 Range 时自动降级单连接续传；已在宿主机用模拟断线服务验证 SHA-256 一致。
+- 界面信息密度：默认 `uiScale=0.88`、默认紧凑行距；设置中可调界面缩放、侧边抽屉宽、文件栏宽、终端面板高、文件栏左右停靠；应用后保存标签并重建界面。
+- 长按文件菜单（侧边栏 + 停靠文件栏）：新增「▶ 编译并运行」「创建桌面快捷方式（一点运行）」「复制完整路径」等；快捷方式用 `ShortcutManager.requestPinShortcut`（Android 7.x 回退旧广播），点击后 `MainActivity` 处理 `RUN_SCRIPT` 并用内置 bash 运行脚本。
+- 脚本 API：`ScriptApiManager`（仅本机 127.0.0.1 随机端口 + 随机 token）+ 431 KB 静态 `vscm-api` 客户端，提供 `vscm-toast/notify/vibrate/clipboard/battery/open/share/overlay/overlay-status`；设置页可查看状态并跳转悬浮窗/通知权限授权。
+- 新应用名 `VS Code PE`、版本号 `4.0.0`（versionCode 6）；v4.0.0 将启动图标改为桌面版 Visual Studio Code 蓝色标志（5 套透明底 mipmap PNG），欢迎页 Logo 同步更换；界面、通知、示例脚本与文档中的表情符号已全部移除，文案调整为正式、克制的表述。
+- 保留 v2.0 全部编译/工具链/编辑/Git/插件/历史/预览功能。
+
+### v3.0 仍与 v2.0 相同、明确未做的功能（不删减，仅如实列出）
+- 断点调试（DAP）、LSP 语义补全/转到定义/重构、多光标/列选择、自动换行、分屏/多编辑器组、在线 VS Code 扩展市场、主题切换/多语言、用户自定义代码片段/键位、多文件工程构建（CMake/Make/Gradle/Cargo 全项目构建）仍未实现。
+- 工具链下载完成后在真机上的 proot 编译、桌面快捷方式固定弹窗、悬浮窗/通知权限、脚本 API 端到端（脚本 → proot bash → vscm-api → 主线程能力）**尚未在 Android 真机动态验证**（沙箱无 Android 运行环境）。
+- Android 13+ 通知权限需用户先在设置「脚本 API」中授予；悬浮窗权限需跳系统设置开启；部分厂商 ROM 可能对后台固定快捷方式/悬浮窗有额外限制。
+
+---
+
+## 一、v2.0 已完成（代码已写入并通过编译）
+
+- 内置离线工具链（Clang/LLVM 21、OpenJDK 21、Kotlin 2.5、Gradle、Maven、Python 3 + pip/numpy/pandas/scipy/pillow、Node.js + npm + esbuild、Go、Rust + rust-analyzer、Ruby、PHP、Lua 5.4 + lua-language-server、SQLite 3、Git、Bash、coreutils、ripgrep、jq、file、tree、zip/unzip/wget、CMake/Make/Ninja/binutils/pkg-config、proot），已打包为 `assets/toolchain.pak`（gzip 压缩的 GNU tar，约 1.0 GB，解压后约 2.8 GB）。
+- 首次启动自动解压（进度对话框 + 空间预检 + marker 标记 + 失败清理 + 重新解压 + 版本自检）。
+- 集成终端改为优先使用内置 proot Bash（`/data/data/com.termux/files/usr` 映射到 `files/usr`），未就绪时等待，失败时回退 `/system/bin/sh`；原终端功能保留。
+- 工具栏新增「编译」按钮；命令面板新增「运行: 使用内置真实编译器运行当前文件」；支持 C/C++/Java/Kotlin/Python/JS/TS/Go/Rust/Ruby/PHP/Lua/SQL/Bash 真实编译或解释执行。
+- 新增 Go/Rust/Ruby/PHP/C#/Kotlin/Swift/Lua/Dart/R/SQL/YAML/TOML 高亮与多语言大纲；语言选择器去重；不再强制下载语言包。
+- 真实 Git：SCM 面板显示分支与 `git status` 更改，点击查看 `git diff`；命令面板支持 init / status / diff / commit / log。
+- 正则查找替换：`.*` 开关、捕获组 `$1` / `${name}`、非法正则错误提示；原字面量查找完全保留。
+- 格式化：JSON 内置美化器 + C 系语言内置 clang-format；Markdown/HTML WebView 预览。
+- 修复若干问题：`cd dir && 命令` 被误判为纯 cd；打开新语言文件被强制降级为纯文本；Git 状态刷新阻塞 UI（异步）；设置页可滚动；侧边栏/欢迎页新入口接线。
+- 新增 10 个示例文件（Go/Rust/Ruby/PHP/Lua/Kotlin/TS/SQL/YAML/TOML），`SAMPLE_VERSION=4`。
+- 原有 v1.0/v1.1 功能（编辑器、轻量解释器 PocketPy/QuickJS/mini_c、插件、语言包、本地历史、SAF、静态分析等）均未删除。
+
+---
+
+## 二、明确没有做的功能（UI 里有入口或桌面版有而本版未做）
+
+| 功能 | 现状 |
+| --- | --- |
+| **断点调试（DAP）** | 仍无 DAP 调试器；不能下断点/单步/查看调用栈。 |
+| **LSP 语义补全 / 转到定义 / 查找引用 / 重构** | 补全仍来自 C++ 词法启发式；未启动 `rust-analyzer` / `lua-language-server` 等语言服务器（二进制已随工具链内置，但未接入 LSP 客户端）。 |
+| **多光标 / 列选择** | 仍只有单光标与单选区。 |
+| **自动换行（Word Wrap）** | 未实现，长行仍需横向滚动。 |
+| **分屏 / 多编辑器组** | 仍为单编辑区 + 多标签。 |
+| **在线插件市场 / VS Code 扩展 API 兼容** | 插件仍是独立脚本文件（Python/JS/Shell/C/C++/Java/Go/Rust/Ruby/PHP/Lua 等），不是 VS Code Node.js 扩展；无 `vscode` 模块与 `contributes`。 |
+| **主题切换 / 界面多语言** | 仍只有 Dark+ 深色主题与简体中文。 |
+| **用户自定义代码片段 / 键位自定义** | 片段仍写死在 `showSnippetPicker()`；键位固定。 |
+| **多文件工程构建** | 未解析 `CMakeLists.txt` / `Makefile` / `build.gradle` / `Cargo.toml` 并构建整个工程；「编译」按钮只针对当前文件生成单文件命令（C/C++/Rust 等会生成 `.out`，Java/Kotlin 生成 `.class`/`.jar`）。 |
+| **真机验证** | 见第四节：沙箱没有 arm64 Android 运行环境，内置工具链与 proot 在真机上的实际执行尚未动态验证。 |
+
+---
+
+## 三、已知边界与注意事项
+
+1. **首次安装工具链的时间与空间（v3.0 更新）**：APK 约 4 MB；首次点击下载后仍需约 1.0 GB 下载流量，并在设备上解压出约 2.9 GB 的 `files/usr`，请预留约 4 GB 可用空间。下载支持 4 线程分段与断点续传；解压约 5 万个文件，期间对话框不可取消，请保持前台（可锁屏）。解压成功自动删除 1 GB 压缩包。
+2. **targetSdk 28**：为了让 Android 10+ 允许执行私有目录中的工具链二进制，`targetSdk` 从 34 降为 28（与 Termux 相同机制）。这在 Android 16 真机上的安装/运行合规性未实测；若厂商 ROM 额外限制执行私有目录 ELF，可能失败。**请不要把 targetSdk 改回 ≥29**，否则 proot/clang 等必然 `Permission denied`。
+3. **proot 依赖与 ptrace**：工具链靠内置 `proot`（已用 patchelf 将 RUNPATH 改为 `/data/data/com.vscodemobile/files/usr/lib`）重映射 `/data/data/com.termux/files/usr` 与 `/data/data/com.termux/files/home`；部分厂商内核若禁用 `ptrace`/seccomp 严格限制，可能无法启动（与 Termux proot-distro 同类限制）。未在真机验证。
+4. **APK 体积与安装器**：1 GB APK 在部分系统安装器/文件管理器中复制/校验较慢，属于预期；未在真机验证安装耗时与是否触发安装器体积限制。
+5. **终端不是 PTY**：仍是逐条命令执行并流式显示输出，不支持 `vim`、`top` 等全屏交互程序，也不支持 Ctrl+C 中断（可用任务超时保护）。
+6. **轻量解释器保留**：工具栏 `▶` 仍优先使用 PocketPy / QuickJS / mini_c（秒开），复杂语法、第三方库、真实编译产物请使用 `🔧` 编译按钮或终端中的真实工具链。
+7. **格式化边界**：clang-format 仅支持 C/C++/Java/JS/TS/Kotlin/C#/Go/Rust；其他语言只做安全行尾清理。首次格式化需等工具链解压完成。
+8. **Git 边界**：未提供 clone/push/pull/分支切换/暂存单个文件的图形界面；提交使用本地临时身份 `VS Code Mobile <vscode-mobile@local>`；仅对本地工作区（`files/workspace` 或本地目录）生效，SAF 远程文档树不支持。
+9. **正则查找**：Java 正则语法；零宽断言/极长回溯可能较慢；非法正则只显示错误，不会自动回退字面量。
+10. **Markdown 预览**：内置简化转换器，支持常用语法，不支持表格、脚注、数学公式、Mermaid 等扩展；HTML 预览使用系统 WebView（JS 开启），本地相对资源未做 file 访问映射。
+11. **C/C++ 静态分析仍为启发式**：可能误报/漏报，只覆盖原规则（括号、内存泄漏、空指针、重复释放、未初始化等）。
+12. **原语言包下载入口保留**：Go/Rust 等新语言已内置高亮，不再强制下载；扩展面板中的可选 `language-configuration.json` 下载仍依赖网络，未改变。
+
+---
+
+## 四、已写代码但尚未动态验证的功能（发布前请真机回归）
+
+> 沙箱为 Linux x86_64，没有 Android 运行环境 / arm64 设备，因此以下内容只通过了 **Java/C++ 编译、C++ 宿主机测试、tar/ELF 静态检查**，未在真机点验：
+
+1. **`ToolchainManager.extractTar` 在真机上的完整解压**：gzip+tar 流式解析、符号链接创建（`Os.symlink`）、权限恢复（`Os.chmod`）、marker 写入、约 2.8 GB 文件在 Android 私有目录的耗时与空间。静态检查已确认 tar 顶层为 `usr/...`、保留软链、约 5 万文件。
+2. **内置 proot 在 Android 真机上的执行**：`targetSdk 28` + `proot -r / -b ...` + Termux ELF `/system/bin/linker64` + `LD_LIBRARY_PATH` 是否全部正常；已用 `readelf` 确认 `bin/proot`、`libtalloc.so.2`、`libandroid-shmem.so` 的 RUNPATH 均改为 `/data/data/com.vscodemobile/files/usr/lib`。
+3. **真实编译器首次运行**：`clang` / `clang++` / `javac`+`java` / `kotlinc` / `python3` / `node` / `esbuild` / `go` / `rustc` / `ruby` / `php` / `lua54` / `sqlite3` / `git` 在 proot 内的运行输出与退出码。
+4. **工具栏「编译」按钮 / 终端回退 / 自动等待解压**：`ensureToolchainOnLaunch` 首次弹窗、`compileAndRunCurrent` 自动等待、`TerminalPanelView` 回退 `/system/bin/sh` 的交互。
+5. **Git 面板**：真实 `git init / status / diff / commit / log` 在有 .git 的本地工作区中的界面刷新与 diff 显示。
+6. **正则查找替换**：`.*` 开关切换、捕获组 `$1`/`${name}`、非法正则错误提示、零宽匹配性能。
+7. **格式化与预览**：clang-format 写回编辑器（含撤销栈）、JSON 美化、Markdown/HTML WebView 预览弹窗尺寸。
+8. **新增语言的语法高亮/大纲/示例文件**：Go/Rust/Ruby/PHP/C#/Kotlin/Swift/Lua/Dart/R/SQL/YAML/TOML 的 token 颜色与大纲跳转。
+9. **1 GB APK 的安装、首次启动解压、低存储提示**（Android 7~16 与厂商 ROM 差异）。
+
+---
+
+## 五、v1.1 遗留的未验证项（仍适用）
+
+1. 自绘选区操作栏（复制/剪切/粘贴/全选）交互；IME 联动隐藏停靠文件栏；自动保存防抖与紧凑模式完整交互；快捷符号栏逐键验证。
+2. 插件网址下载与语言包下载在普通公网环境（内置 Mozilla CA 根证书）下的表现；`raw.githubusercontent.com` → jsDelivr 回退分支。
+3. SAF 系统选择器（打开文件/文件夹/另存为/导入插件）在真实 DocumentsUI 上的完整流程。
+4. 长按终端面板「复制全部内容 / 清空面板」菜单。
+
+---
+
+## 免责声明
+
+作者 zew｜GitHub：k1GIVGUF｜哔哩哔哩：zeiwu。本项目为个人学习与技术交流用途，与 Microsoft 无关联；“VS Code”“Visual Studio Code”等名称与商标归 Microsoft 所有。软件按“现状”提供，不保证无误，使用风险自负，不得用于商业冒充或侵权用途。

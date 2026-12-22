@@ -1,0 +1,7 @@
+# 示例：TOML（内置语法高亮）
+[package]
+name = "hello-rust"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]

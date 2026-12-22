@@ -1,0 +1,21 @@
+{
+  "name": "vscode-mobile",
+  "version": "1.0.0",
+  "arch": "arm64-v8a",
+  "engine": {
+    "language": "C++17",
+    "features": ["highlight", "search", "outline", "completion", "autoIndent", "matchBracket"]
+  },
+  "ui": {
+    "language": "Java",
+    "theme": "Dark+",
+    "tabs": 8,
+    "minimap": true
+  },
+  "sample": {
+    "lines": 10,
+    "words": 32,
+    "enabled": true,
+    "ratio": 0.75
+  }
+}

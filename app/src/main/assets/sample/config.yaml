@@ -1,0 +1,17 @@
+# 示例：YAML（内置语法高亮 + 大纲）
+app:
+  name: VS Code Mobile
+  version: 2.0.0
+toolchain:
+  prefix: /data/data/com.termux/files/usr
+  offline: true
+  compilers:
+    - clang
+    - openjdk
+    - python3
+    - node
+    - go
+    - rustc
+    - ruby
+    - php
+    - lua54

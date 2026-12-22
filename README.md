@@ -1,0 +1,474 @@
+# VS Code PE（原 VS Code 手机版）
+
+> 作者 zew｜GitHub：[k1GIVGUF](https://github.com/k1GIVGUF)｜哔哩哔哩：zeiwu
+
+## 免责声明
+
+- 本项目为个人学习与技术交流用途，与 Microsoft Corporation 无任何关联、合作或授权关系。
+- “VS Code”“Visual Studio Code”等名称与商标归 Microsoft 所有，本项目仅为界面与编辑体验的独立复刻实现，不包含微软源码或官方扩展。
+- 软件按“现状”提供，不保证功能完整或绝对无误；在设备上使用、安装第三方工具链或运行脚本的风险由使用者自行承担。
+- 请勿将本项目用于商业冒充、侵犯他人知识产权或其他违法用途。
+
+> 构建/开发方法见 [`BUILD.md`](BUILD.md)；**未完成与未验证功能清单**见 [`UNFINISHED.md`](UNFINISHED.md)。
+
+一个在 Android 上从零复刻 VS Code 外观与编辑体验的代码编辑器：
+
+- **UI：Java**（纯 Android Framework，无第三方依赖，无 AndroidX）
+- **核心：C++17**（NDK / CMake，JNI 调用，负责词法分析、折叠范围、查找、大纲、补全、诊断、文件读写等）
+- **架构：仅 64 位 `arm64-v8a`**
+- **安装包：约 4 MB 精简 APK**（不含工具链；Release 构建，仅 arm64-v8a，Debug 签名可直接安装）
+- **离线工具链：约 1.0 GB 压缩包（解压后约 2.9 GB），首次使用按需一次性下载（4 线程分段加速 + 断点续传）**
+- **版本：v4.0.0**（versionCode 6）
+
+> 说明：这是"复刻"而不是微软 VS Code 的移植——不含 Electron / Monaco / 扩展市场 / LSP / DAP。它把 VS Code Dark+ 的界面、布局与最常用的编辑能力，用 Java + C++ 在手机上重新实现，并在 v2.0 内置了可离线运行的真实语言编译器与常用开发工具链（Clang / OpenJDK / Kotlin / Python / Node.js / Go / Rust / Ruby / PHP / Lua / SQLite / Git 等）。
+
+---
+
+## 最新版本（v4.0.0 · VS Code PE）
+
+- 应用名称正式更改为 **VS Code PE**（版本号 `4.0.0`，versionCode 6），包名保持 `com.vscodemobile`，可直接覆盖安装旧版并保留数据与已安装工具链。
+- 桌面图标与欢迎页 Logo 使用桌面版 Visual Studio Code 风格的蓝色折叠带标志。
+- 界面与提示文案已移除全部表情符号，统一为正式、简洁的说明文字。
+- 欢迎页重构为「开始 / 最近打开 / 入门」三段式纯文字布局。
+- 其余功能与 v3.0 保持一致：约 3.6 MB 轻量 APK、首次启动按需下载离线工具链、4 线程加速与断点续传、界面密度与布局自定义、长按文件编译、桌面脚本快捷方式、类 Termux:API 脚本能力。
+
+### v3.0 功能摘要（全部保留）
+
+1. **精简安装包 + 一次性下载解压工具链**：APK 不内置 1 GB `toolchain.pak`；首次进入弹窗询问是否下载离线语言工具链；点击「立即下载并安装」后依次完成 4 线程分段下载（断点续传、双 CDN 镜像、可自定义源）、gzip 校验、流式解压到 `files/usr`、清理压缩包；旧版已安装的工具链直接识别。
+2. **信息密度与布局自定义**：默认 `uiScale = 0.88` 与紧凑行距；可调界面缩放、侧边抽屉宽度、文件栏宽度、终端/问题面板高度、文件栏左右停靠。
+3. **长按文件菜单**：编译并运行、创建桌面快捷方式、复制路径、重命名、删除；脚本快捷方式点击后直接由内置 bash 运行。
+4. **脚本 API（类 Termux:API）**：`vscm-toast` / `vscm-notify` / `vscm-vibrate` / `vscm-clipboard` / `vscm-battery` / `vscm-open` / `vscm-share` / `vscm-overlay` / `vscm-overlay-status`，仅监听本机回环并使用随机令牌校验。
+5. **专业化的界面**：桌面版 Visual Studio Code 风格图标；无表情符号；正式说明文案。
+
+---
+
+## 历史版本（v2.0.0 · 内置语言编译器版，约 1 GB 离线工具链）
+
+> 原则：**原有功能全部保留，不删除、不弱化；只修 Bug 并新增能力。**
+
+### 1. 内置真实语言编译器 / 运行时（离线，无需联网）
+APK 内置 `assets/toolchain.pak`（gzip 压缩的 tar）（约 1 GB，解压后约 2.8 GB），首次启动自动解压到应用私有目录 `files/usr`（Android 10+ 无法执行可写目录程序，因此 `targetSdk` 固定为 28，与 Termux 相同；借助内置 `proot` 将 `/data/data/com.termux/files/usr` 映射到私有前缀，所有写死前缀的 Termux 二进制均可直接运行）。
+
+| 类别 | 内置内容 |
+| --- | --- |
+| C / C++ | **Clang / LLVM 21**（`clang` / `clang++` / `cc` / `c++`）、lld、binutils、`clang-format`、`clang-tidy`、CMake、Make、Ninja、pkg-config |
+| JVM | **OpenJDK 21**（`java` / `javac` / `jar` / `javap` / `jshell`）、**Kotlin 2.5**（`kotlinc` / `kotlin`）、Gradle、Maven |
+| Python | **Python 3**（`python3` / `pip3`）+ numpy、pandas、scipy、pillow |
+| JavaScript / TS | **Node.js**（`node`）+ npm、npx + **esbuild**（可直接编译运行 `.ts/.tsx/.jsx`） |
+| 系统语言 | **Go**（`go`）、**Rust**（`rustc` / `cargo` / `rustfmt` / `rust-analyzer`）、**Ruby**（`ruby`）、**PHP**（`php`）、**Lua 5.4**（`lua54` / `lua`）+ `lua-language-server` |
+| 数据库 / 文本 | **SQLite 3**（`sqlite3`）、`ripgrep`、`jq`、`file`、`tree`、`zip/unzip`、`wget` |
+| 版本控制 / Shell | **Git**（`git`）、**Bash**（含 bash-completion）、coreutils、proot |
+
+- **首次启动**：自动弹出不可取消的解压进度对话框（显示已解压 MB 与当前文件），完成后 Toast 提示；设置 / 欢迎页 / 命令面板均可进入「内置工具链自检」查看每个编译器版本，也可「重新解压」修复损坏。
+- **执行方式**：集成终端优先走 `ToolchainManager.process()`（内置 Bash + proot）；工具链未就绪时自动等待（最多 300 秒），解压失败则回退到原 `/system/bin/sh`，**不破坏原有终端**。
+- **保留原有内置解释器**：PocketPy（Python）、QuickJS（JavaScript）、自研 `mini_c`（C/C++/Java 子集）继续保留，工具栏 `▶` 仍可秒级运行；新增工具栏 **🔧 编译按钮**与命令「运行: 使用内置真实编译器运行当前文件」调用真实工具链。
+
+### 2. 真实编译 / 运行支持（工具栏「编译」按钮或命令面板）
+- 支持语言：**C、C++17（Clang）· Java 21 · Kotlin · Python 3 · JavaScript · TypeScript/TSX（esbuild）· Go · Rust · Ruby · PHP · Lua 5.4 · SQL（SQLite）· Bash**
+- 每条命令自动在文件所在目录执行，例如：
+  - `cc hello.c -o hello.out && ./hello.out`
+  - `javac -encoding UTF-8 Main.java && java -cp . Main`
+  - `kotlinc Hello.kt -include-runtime -d Hello.jar && java -jar Hello.jar`
+  - `go run hello.go` · `rustc hello.rs -o hello.out && ./hello.out`
+  - `esbuild demo.ts --outfile=demo.js && node demo.js`
+  - `sqlite3 :memory: < query.sql`
+- 终端快捷命令条新增：`clang --version`、`python3 --version`、`node -v`、`go version`、`rustc --version`、`git status`。
+- 语言模式/运行对话框：Go、Rust、Ruby、PHP、Lua、Kotlin、SQL 等不再提示“未内置运行时”，而是直接提供「编译并运行」。
+
+### 3. 新增语言高亮与大纲（C++ 核心 `core.cpp`）
+- 新增语法高亮：**Go、Rust、Ruby、PHP、C#、Kotlin、Swift、Lua、Dart、R、SQL、YAML、TOML**（共 24 种语言模式）。
+- 新增扩展名识别与文件类型：`.go/.rs/.rb/.php/.cs/.kt/.kts/.swift/.lua/.dart/.r/.sql/.yml/.yaml/.toml/.vue/.svelte` 及 `Gemfile`、`Rakefile`、`go.mod`、`go.sum`、`Cargo.toml`、`pyproject.toml`、`Pipfile` 等。
+- 新增大纲解析：Go / Rust / Ruby / PHP / Kotlin / C# / Lua / Swift / R 的类、函数、结构体、接口、方法等符号。
+- 语言选择器去重；新增语言不再强制联网下载语言包（原按需下载入口仍保留在扩展面板，作为可选配置）。
+
+### 4. 真实 Git 面板（内置 git，全程离线）
+- 源代码管理面板新增「Git 更改」：显示当前分支、真实 `git status --porcelain` 变更列表（修改 / 新增 / 删除 / 未跟踪 / 重命名）、未初始化提示与工作树干净提示。
+- 点击任意更改项：打开对应文件并在输出面板显示真实 `git diff`（未跟踪文件用 `diff --no-index /dev/null`）。
+- 新增命令：**Git: 初始化仓库 · 查看工作树状态 · 查看当前文件差异 · 暂存全部并提交… · 查看提交历史**（提交使用本地默认身份 `VS Code Mobile <vscode-mobile@local>`，`safe.directory='*'` 兼容私有目录）。
+- 原「未保存的更改」列表与本地历史时间线继续保留。
+
+### 5. 正则查找 / 替换
+- 查找栏新增 **`.*` 正则开关**：支持捕获组替换（`$1`、`${name}`）、`[] () ? + * ^ $` 等正则语法；正则非法时在查找栏显示错误提示，不崩溃。
+- 原大小写（Aa）、全词（ab）、字面量查找、替换全部、匹配计数完全保留。
+
+### 6. 格式化与预览（向桌面版靠拢）
+- **编辑: 格式化文档**（`Shift+Alt+F`）：
+  - JSON：内置递归下降美化器，保留键顺序，格式化失败时明确提示错误；
+  - C / C++ / Java / JS / TS / Kotlin / C# / Go / Rust：调用内置 **clang-format**（LLVM 风格、4 空格缩进、不限制行宽）；
+  - 其他语言：安全清理行尾空白并保证末尾换行，不会破坏代码。
+- **查看: 预览 Markdown / HTML**：内置 WebView 实时渲染，深色主题；Markdown 支持标题、粗体/斜体、行内代码与代码块、列表、引用、链接、图片、分隔线。
+
+### 7. 新增示例文件与体验修复
+- 示例工作区新增：`hello.go`、`hello.rs`、`hello.rb`、`hello.php`、`hello.lua`、`Hello.kt`、`demo.ts`、`query.sql`、`config.yaml`、`Cargo.toml`（`SAMPLE_VERSION` 升至 4，自动补入旧工作区）。
+- 修复：工具栏/侧边栏的「编译」入口原先缺失；`cd xxx && 命令` 被误判为纯 `cd`；语言选择器重复项；打开新语言文件被强制设为纯文本并弹出下载框；设置项增多后可滚动；Git 状态刷新阻塞问题（异步线程 + 合并刷新）。
+- 关于页、欢迎页、设置页同步更新版本与入口。
+
+### 8. 新增命令一览（命令面板 `>`）
+- 运行: 使用内置真实编译器运行当前文件
+- 工具链: 自检内置编译器与版本… / 重新解压内置工具链…
+- Git: 初始化仓库 / 查看工作树状态 / 查看当前文件差异 / 暂存全部并提交… / 查看提交历史
+- 编辑: 格式化文档 / 查看: 预览 Markdown / HTML
+
+---
+
+## 本次更新（v1.1，安装包 `/workspace/vscode-mobile-arm64-v8a.apk`）
+
+### 1. 内置运行时与「可编译产物」（无需联网即可运行）
+- C++ 核心（`libvscmcore.so`）内置四个运行时，编辑器中点 `▶` 或命令「运行: 运行当前文件（内置编译器）」即可直接运行：
+  - **Python**：PocketPy 解释器（f-string、列表/字典推导、类、异常、常用标准库子集）
+  - **JavaScript**：QuickJS 引擎（ES2020 语法、JSON、Math、数组高阶函数）
+  - **C / C++ / Java**：自研 `mini_c` 解释器（变量、函数、递归、数组、指针、结构体、类与 `System.out.println`、`cout`/`printf` 等）
+- 示例工作区自带 `hello.py` / `hello.c` / `hello.cpp` / `demo.js` / `Main.java` 等可直接运行的样例；旧示例通过 `SAMPLE_VERSION` 自动升级覆盖。
+
+### 2. 静态分析：红色波浪线 + 内存问题
+- 每次编辑后自动扫描当前文件，C/C++ 专项检查：**空指针解引用（null-deref）**、**内存泄漏（memory-leak）**、**重复释放（double-free）**、未初始化变量、数组越界等。
+- 问题位置在编辑器中以**红色波浪线**标出、行号旁红点、缩略图红色标记；「问题」面板逐条列出 `memory-leak / null-deref / double-free` 及行列号，状态栏显示 `⊗ N 个错误 ⚠ N 个警告`。
+
+### 3. 左侧停靠式文件栏（像电脑版一样快速切换文件）
+- 活动栏新增「文件」图标，编辑区左侧常驻 **116dp 文件栏**（可收起/展开）：
+  - 上半部分「已打开」：所有标签、未保存圆点、当前标签高亮，点击切换、点 × 关闭
+  - 下半部分「工作区」：工作区文件列表（含语言图标/相对路径），点击即开
+  - 头部 `⌕` 快速打开、`«` 收起；底部 `＋ 新建文件`
+- 打开欢迎页 / 侧边栏 / 软键盘弹出时自动让位隐藏，关闭后恢复；缩略图宽度随之自适应（40dp / 60dp）。
+
+### 4. 编码快捷符号栏
+- 编辑区底部横向滚动符号栏：`⇥ {} () [] ; : = " ' <> -> :: # // /* && || == != ++ -- _ * & ! | ~ ? ↵ 撤销 重做 保存`，一键插入，长代码输入提速。
+- 可在设置 / 命令面板中开关。
+
+### 5. 插件系统（多语言、模板市场、网址下载、本地导入）
+- 插件为脚本文件（Python / JS / Shell / C / C++ / Java 等，按扩展名自动识别），带 `@name/@version/@author/@tags/@description` 元信息。
+- **9 个示例/模板插件**：Python 问候、JS 行数统计、Shell 工作区信息、Python 词频统计、JS 文本转大写、Shell 系统信息、Java 九九乘法表、C++ 斐波那契、Python 括号检查。
+- **插件市场**：内置模板列表，点选即安装；**从网址下载**（输入 URL → 弹窗询问是否下载 → 下载并识别语言，`raw.githubusercontent.com` 自动回退 jsDelivr 镜像）；**导入本地插件文件**（SAF 文件选择器）。
+- 扩展面板显示版本 / 作者 / 标签，支持 运行 / 编辑 / 删除；命令面板 `>` 中也可直接「插件: 运行 … / 编辑 …」。
+
+### 6. 按需下载语言包
+- 支持语言包列表（Go / Rust / Ruby / PHP / Kotlin / Swift / SQL / Lua 等），本地未安装时弹出确认框询问是否下载；下载走 GitHub raw，失败自动回退 jsDelivr 镜像；下载后写入 `files/langpacks/<lang>.json` 并立即生效。
+- 应用内置 Mozilla 113 张根证书（`assets/cacert.pem`），通过自建 `SSLContext` 校验证书，不依赖系统代理/旧版 TLS 栈。
+
+### 7. 编辑体验与输入修复
+- **输入法修复**：输入框改为普通文本类型 + 禁用联想纠错，解决安全键盘慢、不能粘贴、长按无菜单的问题；完整支持 `performContextMenuAction`（复制/剪切/粘贴/全选）与 `Ctrl+C/X/V/A`。
+- **选区操作栏**：改为编辑区内自绘（复制 / 剪切 / 粘贴 / 全选），不依赖系统 ActionMode，双击选词/长按选词后必定出现。
+- **自动保存**：停止输入 1.2 秒后自动保存（可关闭）。
+- **紧凑模式**：行高从 1.55× 降至 1.24×，同屏多显示约 25% 行数（可开关）。
+- **字号调节**：命令面板 / 设置中一键增大/减小字号。
+
+### 8. 新增命令（命令面板 `>` 中搜索）
+- 编辑：插入代码模板（10 种语言骨架）、插入当前日期时间、清除行尾空格、复制整个文件内容、选中文本转大写/小写、**排序选中行（升序/降序）**、**删除选中行中的重复行**、**统计选中文本…**、**在当前行上方/下方插入空行**。
+- 文件：工作区统计（文件数/目录数/总大小/总行数/按扩展名分布）、最近打开的文件、**复制当前文件路径**。
+- 查看：切换左侧文件栏、切换快捷符号栏、切换紧凑模式、增大/减小字号。
+- 转到：**跳转到文件顶部 / 底部**。
+- 插件：插件市场与示例插件、从网址下载安装插件、导入本地插件文件。
+- 终端：长按输出面板可「复制全部内容 / 清空面板」。
+
+---
+
+## 一、功能清单
+
+### 界面（对照 VS Code）
+
+| VS Code 元素 | 本应用实现 |
+| --- | --- |
+| 标题栏 | 主菜单（☰ 文件/编辑/选择/查看/转到/运行/终端/帮助）+ 标题 + 撤销 / 重做 / 保存 / 命令面板（⋮） |
+| 活动栏 | 资源管理器 / 搜索 / 源代码管理（红点徽标）/ 运行和调试 / 扩展，**设置固定底部**（6 项，图标随高度自适应） |
+| 侧边栏 | 抽屉式滑出（带遮罩，272dp）：资源管理器（文件树 + 底部 大纲 / 时间线）、搜索、源代码管理、运行和调试、扩展 |
+| 标签栏 | 多标签、活动标签顶部蓝条、未保存铅笔标记、已保存显示关闭 ×、自动滚动到当前标签 |
+| 面包屑 | `工作区 › src › Main.java › 当前符号`（符号取自大纲） |
+| 编辑区 | 行号、折叠箭头、当前行高亮、选区、光标闪烁、括号匹配框、缩进参考线、匹配词高亮、缩略图（Minimap）、右侧滚动条 |
+| 查找 / 替换 | 查找栏 + 替换行、匹配计数、上一个 / 下一个、Aa 大小写、ab 全词、全部替换 |
+| 底部面板 | 4 个标签：问题（括号诊断 + 文件统计）/ 输出（打开·保存·终端日志）/ 调试控制台 / 终端 |
+| 状态栏 | 工作区、问题计数 `⊗ N ⚠ 0`、终端开关、行:列、缩进、编码（UTF-8）、行尾（LF/CRLF，可点切换）、语言模式（可点切换） |
+| 欢迎页 | Logo、"开始"（新建 / 打开文件 / 打开文件夹 / 示例工作区）、"最近打开"、"入门" 4 张卡片（命令面板 / 快捷键 / 设置 / 终端） |
+| 命令面板 / 快速打开 | 统一输入框：`>` 命令、`@` 符号、`:` 行号、普通输入文件名；Fuzzy 过滤，列表项带副标题与快捷键 |
+| 主菜单 | ☰ 打开 8 组菜单（文件 / 编辑 / 选择 / 查看 / 转到 / 运行 / 终端 / 帮助），每组列出对应命令与快捷键 |
+
+### 编辑器能力
+
+- **语法高亮**：C/C++、Java、Python、JavaScript/TypeScript、JSON、HTML/XML、CSS、Markdown、Shell、Properties、纯文本
+  - 关键字 / 控制流 / 类型 / 字符串 / 注释 / 数字 / 函数名 / 变量 / 预处理 / 注解 / 标签 / 属性 / 常量 / 链接 共 17 种 token 类型
+  - 启发式：`PascalCase` → 类型色，`ALL_CAPS` → 常量色，`name(` → 函数色
+- **代码折叠**（C++ `foldingRanges`）
+  - 括号块 `{ } [ ] ( )`（跳过注释与字符串）；Python / Shell / Properties 按缩进块（Python 需行尾 `:`）；Markdown 按 `#` 标题层级
+  - 点击行号右侧 `>` / `v` 折叠或展开；折叠后行尾显示淡色 `}` 提示；折叠状态随标签保存
+  - 视觉行映射：绘制、命中测试、光标移动、滚动、缩略图、滚动条全部按折叠后的视觉行计算
+  - 命令：折叠所有区域 / 展开所有区域 / 切换当前行折叠；跳转到折叠块内部行时自动展开
+- **自动闭合与配对**
+  - 输入 `(` `[` `{` `"` `'` `` ` `` 自动补全闭合符；有选区时用括号 / 引号包裹选区
+  - 已存在闭合符时自动跳过（不重复输入）；`{|}` 中间回车自动展开为三行并缩进；空括号对退格一次删除两个字符
+  - `}` 回车自动反缩进；可整体关闭
+- **行操作**
+  - 上移行 / 下移行、复制行、删除行、选择当前行、切换行注释（Java/C/C++/JS 用 `//`，Python/Shell/Properties 用 `#`）、增加 / 减少缩进、CRLF / LF 转换
+- **匹配词高亮**：光标处单词（≥3 字符、无选区）在全文中的相同出现以浅灰色高亮（C++ `search`）
+- **缩进参考线**：按空格缩进层级绘制竖向参考线（4 空格步进或 tabSize，可关闭）
+- **代码补全**：带图标候选列表（关键字 / 类型 / 函数 / 变量 / 代码片段），片段含 Java `main` `sout` `fori`、C++ `main` `fori` `cout`、Python `main` `def` `class`、JS `log` `func` `arrow`、Shell `if` `for` 及通用 `if` `for` `while`；插入片段时 `|` 为光标占位
+- **括号匹配**：光标位于 `() [] {}` 旁时高亮配对括号（跳过字符串与注释）
+- **括号诊断**：每次编辑后由 C++ 引擎扫描全文，列出多余 / 缺少 / 错配的括号（带行列号），显示在「问题」面板并计入状态栏 `⊗ N`
+- **撤销 / 重做**：每个标签独立快照栈（最多 80 步），切换标签不丢
+- **输入法**：完整支持中文组合输入（下划线标示组合区），回车、退格、Tab、方向键、Home/End、Ctrl+Del 删除前一个词
+- **手势**：点按定位光标、拖动滚动 + 惯性滑动、长按选词并拖选、双击选词、边缘自动滚动、点击缩略图 / 拖动缩略图 / 拖动右侧滚动条
+- **选择操作**：浮动工具栏「复制 / 剪切 / 粘贴 / 全选」
+- **硬件键盘快捷键**（外接键盘）
+  - 文件：`Ctrl+S` 保存、`Ctrl+Shift+S` 另存为、`Ctrl+O` 打开文件、`Ctrl+Shift+O` 打开文件夹、`Ctrl+N` 新建文件、`Ctrl+W` 关闭、`Ctrl+Tab` 切换标签、`Ctrl+,` 设置
+  - 导航：`Ctrl+P` 快速打开、`Ctrl+Shift+P` 命令面板、`Ctrl+G` 跳转行、`Ctrl+B` 资源管理器、`Ctrl+Shift+F/G/X` 搜索 / 源代码管理 / 扩展、`Ctrl+\`` 终端面板
+  - 编辑：`Ctrl+F` 查找、`Ctrl+H` 替换、`Ctrl+Z/Y` 撤销重做、`Ctrl+A` 全选、`Ctrl+C/X/V` 复制剪切粘贴、`Ctrl+/` 行注释、`Ctrl+L` 选择行、`Ctrl+Shift+K` 删除行、`Alt+↑/↓` 移动行、`Shift+Alt+↓` 复制行、`Tab / Shift+Tab` 缩进 / 反缩进、`Ctrl+] / Ctrl+[` 缩进 / 反缩进
+- **自动保存**：应用退到后台（`onPause`）时自动写回当前文件
+
+### 文件与工作区
+
+- **示例工作区**：首次启动把 `assets/sample` 复制到私有目录，含 10 个不同语言的文件
+- **本地工作区**：列表扫描、读取、写入全部走 C++（`scanTree` / `readFile` / `writeFile`）
+- **原子写入**：先写 `*.vscm-tmp` 再 `rename`，避免写到一半损坏文件
+- **外部文件夹（SAF）**：系统文件夹选择器授权后，可浏览、读取、写入、新建、重命名、删除
+- **打开单个文件（SAF）**：直接读写原文件，无需复制
+- **「用本应用打开」**：注册 `ACTION_VIEW`（`text/*`、JSON、XML 等），从文件管理器或其他应用选择本应用即可编辑并写回原文件
+- **另存为**：`ACTION_CREATE_DOCUMENT` 导出当前内容为新文件，并作为新标签打开
+- **最近打开**：欢迎页 + 命令「文件: 打开最近的文件…」列出最近 8 个本地文件；「清除列表」可清空
+- **记住上次文件夹**：通过 `takePersistableUriPermission` 持久化授权
+- **文件操作**：新建文件 / 新建文件夹 / 重命名 / 删除（带确认），重命名会同步更新已打开的标签、语言与历史键
+
+### 源代码管理 / 本地历史 / 时间线
+
+- **源代码管理面板**：列出所有未保存的标签（M 标记），点击跳转到对应标签；活动栏图标显示未保存数量红点徽标
+- **本地历史（HistoryStore）**：每次保存前把磁盘上的旧版本记录为快照（SHA-1 键隔离文件；每文件最多 20 份；超过 1 MB 不存；内容相同不重复）
+- **时间线**：资源管理器底部「时间线」列出当前文件的快照（时间 + 大小），点击可预览确认后恢复到编辑器（恢复后为未保存状态）
+- **Git 提示**：面板内提示 Git 集成需系统安装 git，本地历史始终可用
+
+### 运行和调试 / 扩展
+
+- **运行和调试面板**：
+  - 「在终端中运行当前文件」：按扩展名自动选择命令（`.py` → python3、`.js` → node、`.sh` → sh、`.java` → javac && java、`.c` → cc、`.cpp/.cc/.cxx` → c++），先静默保存再在终端面板执行并自动切换到终端
+  - 「打开集成终端」
+  - 「启动调试」：提示 DAP 调试器尚未接入
+- **扩展面板**：11 个内置离线扩展（Dark+ 主题、C/C++、Java、Python、JavaScript/TypeScript、JSON、HTML/CSS、Markdown、Shell 脚本、集成终端、本地历史），支持搜索过滤与详情弹窗
+
+### 终端
+
+- 底部面板「终端」使用 `/system/bin/sh -c`，工作目录为本地工作区根目录，后台线程执行，不阻塞 UI
+- 4 个标签：问题 / 输出 / 调试控制台 / 终端，各自独立缓冲，互不串台
+- 快捷命令芯片：`ls`、`ls -la`、`pwd`、`date`、`whoami`、`cat README.md`、`clear`
+- 命令历史：输入框 ↑ / ↓ 翻历史；`clear` 清空终端；标题栏垃圾桶按钮清空当前标签
+- 内置 `cd`：支持引号、相对路径，解析 canonical path 并限制在当前本地工作区内
+- 合并 stdout / stderr，清理 ANSI 转义序列，非 0 退出码追加 `[退出码 N]`；输出超过 8 万字符自动截断
+
+### 设置
+
+- 字号 10–24 sp（实时预览）
+- 缩进宽度 2 / 4 / 8
+- 空格缩进 / Tab 缩进
+- 显示右侧缩略图
+- 显示缩进参考线
+- 自动闭合括号与引号
+- 高亮匹配词
+- **恢复默认**（一键重置全部偏好）
+- 语言模式手动切换（11 种）
+- 跳转到行（1 起始）
+
+---
+
+## 二、架构
+
+```
+┌──────────────────────────── Android (Java) ────────────────────────────┐
+│  MainActivity          工作区 / 标签页 / 查找替换 / 快速打开 / 主菜单 / 设置│
+│  CodeEditorView        自绘编辑器：行号、高亮、折叠、缩略图、补全、IME、手势│
+│  SidebarView           文件树 / 搜索 / 源代码管理 / 运行调试 / 扩展 / 大纲 / 时间线│
+│  ActivityBarView / TabStripView / TerminalPanelView / WelcomeView       │
+│  SuggestionAdapter · HistoryStore · Prefs                               │
+│  fs: LocalFs · SafFs · UriFileFs                                        │
+└───────────────────────────────┬────────────────────────────────────────┘
+                                │ JNI（UTF-8 ⇄ UTF-16 正确转换，含 emoji）
+┌───────────────────────────────┴────────────────────────────────────────┐
+│                    libvscmcore.so  (C++17, arm64-v8a)                   │
+│  core.cpp                                                               │
+│   ├─ 词法高亮 highlight(src, lang)       → 17 类 token                   │
+│   ├─ 行索引 lineStarts(src)                                             │
+│   ├─ 查找 searchAll(src, q, cs, ww)                                     │
+│   ├─ 括号匹配 matchBracket(src, pos)                                    │
+│   ├─ 单词范围 wordAt(src, pos)                                          │
+│   ├─ 自动缩进 autoIndent(src, pos, tab, spaces)                         │
+│   ├─ 代码折叠 foldingRanges(src, lang) → [startLine, endLine, ...]      │
+│   ├─ 补全 completions(src, pos, lang, limit)                            │
+│   ├─ 大纲 outlineJson(src, lang)                                        │
+│   ├─ 统计 statsJson(src)                                                │
+│   ├─ 文件树 scanTreeJson(root, depth)                                   │
+│   └─ 读写 readFile / writeFile（临时文件 + rename 原子替换）            │
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+**为什么这样分**：UI 用 Java 可以直接使用 Android 的 View / 输入法 / SAF；而词法分析、折叠范围、查找、索引、文件扫描这些纯计算与纯 IO 放进 C++，既满足"核心用 C++ 写"的要求，也便于在 PC 上用 `g++` 直接做单元测试（`tools/host_test.cpp`）。
+
+---
+
+## 三、目录结构
+
+```
+vscode-mobile/
+├── app/
+│   ├── build.gradle                     # arm64-v8a、CMake、Java 17
+│   └── src/main/
+│       ├── AndroidManifest.xml
+│       ├── assets/sample/               # 示例工作区（10 个文件）
+│       ├── cpp/
+│       │   ├── CMakeLists.txt
+│       │   ├── core.hpp / core.cpp      # C++17 编辑器引擎
+│       │   └── jni.cpp                  # JNI 桥（UTF-8/UTF-16）
+│       ├── java/com/vscodemobile/
+│       │   ├── MainActivity.java
+│       │   ├── core/ NativeCore.java · Prefs.java · HistoryStore.java
+│       │   ├── fs/   Fs · Entry · LocalFs · SafFs · UriFileFs
+│       │   ├── ui/   CodeEditorView · SidebarView · ActivityBarView ·
+│       │   │         TabStripView · TerminalPanelView · WelcomeView · LogoView · SuggestionAdapter
+│       │   └── util/ Theme.java
+│       └── res/                         # 矢量图标、主题、应用图标
+├── tools/host_test.cpp                  # PC 上直接编译测试 C++ 引擎
+├── build.gradle / settings.gradle / gradle.properties
+├── gradlew / gradle/wrapper/            # Gradle 8.11.1 Wrapper
+└── README.md
+```
+
+---
+
+## 四、构建
+
+### 环境
+
+- JDK 17+（本机验证用的是 JDK 20）
+- Android SDK：Platform 34、Build-Tools 34.0.0、Platform-Tools、CMake 3.22.1
+- NDK 26.1.10909125
+- Gradle 8.11.1（Wrapper 已附带）
+
+### 命令行
+
+```bash
+export ANDROID_HOME=/path/to/android-sdk
+export JAVA_HOME=/path/to/jdk17
+
+# 发布包：仅 arm64-v8a
+./gradlew assembleRelease
+# 产物：app/build/outputs/apk/release/app-release.apk
+
+# 仅本地测试：额外编入 x86_64，方便在模拟器上验证（不要发布）
+./gradlew assembleDebug -PtestAbi=1
+```
+
+`local.properties` 中的 `sdk.dir` 改成自己的 SDK 路径，或直接设置 `ANDROID_HOME`。
+
+### Android Studio
+
+直接 `File → Open` 选择 `vscode-mobile/` 目录，等待 Gradle 同步后运行 `app` 即可。
+（`local.properties` 会被 Android Studio 自动覆盖。）
+
+### 安装
+
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+需要 Android 7.0（API 24）及以上、arm64-v8a 设备。
+
+---
+
+## 五、PC 上测试 C++ 引擎
+
+```bash
+g++ -std=c++17 -O2 -o /tmp/host_test \
+    tools/host_test.cpp app/src/main/cpp/core.cpp
+/tmp/host_test
+```
+
+覆盖：词法高亮、行索引、查找、括号匹配（含跨行反向扫描回归用例）、单词范围、自动缩进、代码折叠范围（Java / Python / Markdown）、补全、大纲、统计、括号诊断、文件扫描、原子读写。
+
+---
+
+## 六、使用技巧
+
+- 点代码定位光标；**长按**选词并拖选；**双击**选词；选中后出现「复制 / 剪切 / 粘贴 / 全选」浮动条
+- 行号右侧的 `v` / `>` 点一下折叠或展开代码块；折叠后跳到块内行会自动展开
+- 键入 `{` 后直接回车，会在 `{}` 中间展开并缩进；再输入 `}` 回车会自动退回上一级缩进
+- 左右拖动是滚动，松手有惯性；右侧缩略图和 4dp 滚动条都可点按 / 拖动定位
+- 顶部 ☰ 打开**主菜单**，⋮ 打开**快速打开 / 命令面板**
+- 快速打开里：直接输文件名（Fuzzy 匹配）、`:15` 跳转到第 15 行、`@` 列出当前文件符号、`>` 列出命令
+- 左侧活动栏依次是：文件 / 搜索 / 源代码管理 / 运行和调试 / 扩展，最底部齿轮是设置
+- 资源管理器底部可展开「大纲」与「时间线」；时间线点击快照可恢复旧版本
+- 状态栏点「行 x, 列 y」跳转行；点「空格: 4」打开设置；点 `UTF-8` 看编码说明；点 `LF` / `CRLF` 切换行尾；点语言名切换语言
+- 底部面板 4 个标签：问题 / 输出 / 调试控制台 / 终端；终端上方有快捷命令芯片
+- 输入 `Sys`、`pub`、`ret`、`main` 等前缀会弹出补全（含代码片段）
+- 从系统文件管理器「用其他应用打开」选择本应用，可直接编辑外部文件并写回
+
+---
+
+## 七、验证记录
+
+**构建**
+
+| 项目 | 结果 |
+| --- | --- |
+| `gradle assembleRelease`（仅 arm64-v8a） | 成功，`app-release.apk` 约 1.1 MB |
+| APK 内 `.so` | 仅 `lib/arm64-v8a/libvscmcore.so`，`ELF 64-bit LSB shared object, ARM aarch64, stripped` |
+| 清单 | `minSdkVersion 24`、`targetSdkVersion 34`、`native-code: 'arm64-v8a'`、`application-label: VS Code 手机版` |
+| `g++ -std=c++17 -O2 tools/host_test.cpp core.cpp` | 全部断言通过，输出 `ALL OK`（含折叠范围用例） |
+
+**C++ 引擎（PC 主机测试）**
+
+- 词法高亮 17 类 token、行索引、查找（大小写 / 全词）、括号匹配（正向 + 反向跨行）、`wordAt`、自动缩进、代码折叠（Java 括号块 `0 4 1 3`、Python 缩进块 `0 3 1 2`、Markdown 标题 `0 3 2 3`）、补全、大纲、统计、括号诊断、文件树扫描、原子写文件 —— 全部通过
+- JNI 偏移换算：中文、emoji（代理对）下的光标 / 选区 / 高亮位置全部正确
+
+**模拟器实测**（AOSP Android 11 x86_64，720×1280，无 KVM 的软件模拟环境，测试包 `-PtestAbi=1`）
+
+| 功能 | 结果 |
+| --- | --- |
+| 启动 / 新欢迎页（开始区、最近打开、入门卡片）/ 打开示例工作区 | 通过 |
+| 语法高亮、行号、当前行、缩略图、滚动条、标签栏、面包屑（含符号 `› main`）、状态栏 | 通过 |
+| 点击折叠箭头折叠第 10 行代码块（行号 10 → 52，显示 `}` 提示符，缩略图同步） | 通过 |
+| 快速打开：`:15` 跳转到第 15 行、文件名 `readme` 过滤并打开 README.md、`@` 符号、`>` 命令列表 | 通过 |
+| 自动闭合：输入 `{` 自动生成 `{}` 且光标居中；回车展开为 `{` / 缩进行 / `}` | 通过 |
+| 撤销 ×2 恢复原行；脏标记与源代码管理红点徽标（1 → 2）联动 | 通过 |
+| 主菜单 8 组（文件 / 编辑 / 选择 / 查看 / 转到 / 运行 / 终端 / 帮助） | 通过 |
+| 编辑菜单：切换行注释（第 1 行加 `// `，注释配色） | 通过 |
+| 资源管理器：文件图标、树列表、底部「大纲 7」展开（class/method + 行号） | 通过 |
+| 搜索面板：搜索 `Task` 返回 14 条结果（文件:行 + 预览） | 通过 |
+| 源代码管理：未保存更改列表（M）、本地历史计数、Git 提示 | 通过 |
+| 本地历史：编辑保存后生成快照（`files/history/<key>/<ts>.snap`），时间线列出，确认后恢复到编辑器（未保存态） | 通过 |
+| 运行和调试面板：三项入口；「在终端中运行当前文件」运行 `deploy.sh`，终端输出脚本结果 | 通过 |
+| 扩展面板：11 个内置扩展、搜索框、详情、计数 | 通过 |
+| 底部面板 4 标签：问题 / 输出（打开·保存·终端日志）/ 调试控制台 / 终端；标签互不串台 | 通过 |
+| 终端：点击 `ls` 芯片输出目录列表、快捷芯片、垃圾桶清空 | 通过 |
+| 设置弹窗（字号 / 缩进 / 空格 / 缩略图 / 缩进参考线 / 自动闭合 / 匹配词 / 恢复默认） | 通过 |
+| 状态栏：语言选择器（11 种）、LF ↔ CRLF 切换、UTF-8 编码说明弹窗 | 通过 |
+| 键盘 / 触摸：点击定位、`adb input text` 输入、撤销重做、查找替换、长按选区、补全、保存写回 | 通过 |
+| 「用本应用打开」（`ACTION_VIEW`）：打开 → 编辑 → 保存写回原文件 | 通过 |
+
+**本轮修过的问题**
+
+1. `TerminalPanelView`：`input` 为 blank final 字段却在构造器前部 lambda 中引用 → 去掉 `final`；`runCommand` 的参数 `cmd` 重赋值后被内部线程 lambda 捕获 → 复制为 `final String command`。
+2. `KeyEvent.KEYCODE_OPEN_BRACKET` 不存在 → 改为 `KEYCODE_LEFT_BRACKET`。
+3. 从侧边栏「运行和调试 → 打开集成终端」时侧边栏未收起，遮挡终端 → 回调中先 `closeSidebar()` 并统一走 `openTerminal()`（不会把已打开的终端误关掉）。
+4. `MainActivity` 中新增的菜单 / 快速打开 / 快捷键 / 另存为 / 最近打开 / 终端运行等方法一次性补齐并接入编译。
+
+**上一轮修过的关键问题（保留记录）**
+
+1. **ANR（输入时卡死）**：C++ `matchBracket` 反向扫描遇到 `\n` 时 `i` 先 `++` 再 `continue`，随后 `i += dir`（-1）抵消，死循环 → 修复并加入跨行反向匹配回归用例。
+2. 横向滚动后代码画到行号上 → `clipRect(gutterWidth, 0, rightLimit, h)`。
+3. 换行后继承上一行横向滚动 → 插入 `\n` 时 `scrollX = 0`。
+4. 问题面板恒为「未发现问题」→ 新增 C++ `diagnoseJson`。
+5. 终端 / 问题 / 输出共用同一个 `TextView` 串台 → 拆成独立缓冲。
+6. 长按选词轻微抖动扩大选区 → 增加 `TOUCH_SLOP`。
+7. 对话框输入法自动纠错 → 输入框加 `TYPE_TEXT_FLAG_NO_SUGGESTIONS`。
+
+---
+
+## 八、已知边界（实话实说）
+
+1. **不是真正的 VS Code**：没有 Monaco 内核、没有 LSP 语义补全、没有多光标、没有自动换行；内置 C/C++/Java 为**子集解释器**（覆盖教学与常见算法题，不支持模板元编程、STL 容器全量、多文件工程链接等完整语言特性），静态分析为启发式检查而非完整编译器前端。
+2. **扩展与 Git**：插件为脚本插件（内置解释器运行），不是 VS Code 的 Node.js 扩展 API；语言包仅提供语法/补全配置，不含完整语言服务；源代码管理只管理未保存更改与本地历史，未调用真实 `git`。
+3. **调试**：「运行和调试」提供终端运行入口；DAP 调试器未接入，无法设置断点或单步执行。
+4. **代码折叠**：基于括号 / 缩进 / Markdown 标题的启发式，不支持 `#region` 或自定义折叠；嵌套折叠按最内层起止行管理；超过 2 MB 的文档不计算折叠。
+5. **本地历史**：每文件最多保留 20 份、单份上限 1 MB，仅保存前记录磁盘旧版本；不记录每次按键。
+6. **快速打开**：工作区扫描在 UI 线程同步执行，最多收集 400 个条目（深度 6），超大目录需要等待；不支持跨工作区搜索。
+7. **仅 arm64-v8a**：32 位设备与 x86 模拟器无法安装（`-PtestAbi=1` 仅用于本地测试）。
+8. **仅 UTF-8**：不支持 GBK / UTF-16 自动识别；含 NUL 的二进制文件不适合打开。
+9. **大文件性能**：每次编辑都会全量做一次 C++ 词法分析并重建 token；几百 KB 以内流畅，超过 1 MB 会明显变慢。
+10. **SAF 选择器未在模拟器上跑通**：本机 AOSP 镜像的 DocumentsUI 不响应 `adb` 注入的条目点击（文件夹 / 文件项均如此），因此「系统选择器选文件 / 选文件夹 / 另存为」入口未完成模拟器实测；同一套 `UriFileFs` 读写代码已通过 `ACTION_VIEW` 验证，`SafFs` 按 `DocumentsContract` 标准实现。
+11. **终端**：只能执行 `/system/bin/sh` 中系统自带命令，不能 root、不能 `apt`；Java / Python / C / C++ / JS 通过编辑器「运行」使用内置解释器执行（不是生成真正的 ELF/class 文件，也不支持在终端里直接 `gcc`/`python`）；`cd` 限制在当前本地工作区内。
+12. **自动保存**：退到后台时静默保存；开启「自动保存」后停止输入约 1.2 秒自动写盘（同时生成本地历史快照）。
+13. **诊断范围**：括号配对检查 + C/C++ 启发式静态分析（空指针、内存泄漏、重复释放等）；不是完整编译器，可能存在误报/漏报。
+14. **联网下载**：语言包与网址插件下载依赖设备网络；若处于需要额外根证书的企业/沙箱代理之后，需要代理信任应用内置根证书（或由系统信任对应 CA）才能下载成功。

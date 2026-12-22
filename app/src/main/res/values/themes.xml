@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg_editor</item>
+        <item name="android:statusBarColor">@color/bg_titlebar</item>
+        <item name="android:navigationBarColor">@color/bg_editor</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:textColorPrimary">@color/fg</item>
+        <item name="android:textColorSecondary">@color/fg_dim</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:colorControlActivated">@color/accent_light</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>

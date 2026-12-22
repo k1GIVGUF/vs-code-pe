@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VS Code 手机版 · 示例页面</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header class="topbar">
+        <h1>待办清单</h1>
+        <p class="subtitle">一个用来测试 HTML / CSS 高亮的小页面</p>
+    </header>
+
+    <main>
+        <ul id="todo-list" class="todo-list">
+            <li>学习 VS Code 手机版</li>
+            <li class="done">写一个 C++ 引擎</li>
+        </ul>
+        <button id="add-btn" onclick="addTodo('新任务')">添加任务</button>
+    </main>
+
+    <!-- 页面底部 -->
+    <footer>
+        <span>&copy; 2026 VS Code Mobile Demo</span>
+    </footer>
+
+    <script src="app.js"></script>
+</body>
+</html>

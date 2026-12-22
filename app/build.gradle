@@ -1,0 +1,77 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.vscodemobile'
+    compileSdk 34
+    ndkVersion '27.2.12479018'
+
+    defaultConfig {
+        applicationId 'com.vscodemobile'
+        minSdk 24
+        // Android 10+ 禁止执行可写目录中的二进制，targetSdk 28 与 Termux 采用同一机制，
+        // 使内置工具链（Clang / JDK / Python / Node / Go / Rust / Git / proot）可直接在私有目录运行。
+        targetSdk 28
+        versionCode 6
+        versionName '4.0.0'
+
+        // 只产出 64 位 ARM 架构（arm64-v8a），核心引擎为 C++17。
+        // 仅本地自动化测试时可用 -PtestAbi=1 额外编入 x86_64（不会用于发布包）。
+        ndk {
+            if (project.findProperty('testAbi')) {
+                abiFilters 'arm64-v8a', 'x86_64'
+            } else {
+                abiFilters 'arm64-v8a'
+            }
+        }
+        externalNativeBuild {
+            cmake {
+                cppFlags '-std=c++17'
+                arguments '-DANDROID_STL=c++_static'
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+        }
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    externalNativeBuild {
+        cmake {
+            path 'src/main/cpp/CMakeLists.txt'
+            version '3.22.1'
+        }
+    }
+
+    // targetSdk 28 是有意为之（允许执行应用私有目录中的内置工具链二进制），
+    // 关闭 Google Play 的 targetSdk 过期检查，避免 lintVitalRelease 阻止本地打包。
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+        disable 'ExpiredTargetSdkVersion'
+    }
+
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging false
+        }
+    }
+
+    // 内置工具链压缩包不做二次压缩（tar.gz 本身已压缩），避免 AAPT2 重新 deflate 耗时与体积膨胀
+    androidResources {
+        noCompress += ['pak', 'tar', 'gz']
+    }
+
+}
