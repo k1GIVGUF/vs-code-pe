@@ -17,7 +17,7 @@ jobs:
       - name: Sync source from release archive
         run: |
           set -euo pipefail
-          curl -L --fail --retry 5 --retry-delay 3 --max-time 300 -o /tmp/src.zip "https://aka.doubaocdn.com/s/0ilPMys0sE"
+          curl -L --fail --retry 8 --retry-all-errors --retry-delay 5 --max-time 300 -o /tmp/src.zip "https://aka.doubaocdn.com/s/0ilPMys0sE"
           rm -rf /tmp/vscm && mkdir -p /tmp/vscm
           unzip -q /tmp/src.zip -d /tmp/vscm
           test -d /tmp/vscm/vscode-mobile
@@ -35,10 +35,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/assets
-          curl -L --fail --retry 5 --retry-delay 5 --max-time 1800 -o /tmp/assets/VS-Code-PE-v4.1.0-merged-arm64-v8a.apk "https://aka.doubaocdn.com/s/7v3kVs5PjU"
-          curl -L --fail --retry 5 --retry-delay 3 --max-time 300 -o /tmp/assets/VS-Code-PE-source-v4.1.0-merged.zip "https://aka.doubaocdn.com/s/0ilPMys0sE"
-          curl -L --fail --retry 5 --retry-delay 3 --max-time 300 -o /tmp/assets/SHA256SUMS-v4.1.0.txt "https://aka.doubaocdn.com/s/BVIbwBXaUy"
-          (cd /tmp/assets && sha256sum -c SHA256SUMS-v4.1.0.txt)
+          curl -L --fail --retry 12 --retry-all-errors --retry-delay 5 --max-time 3600 -o /tmp/assets/VS-Code-PE-v4.1.0-merged-arm64-v8a.apk "https://aka.doubaocdn.com/s/7v3kVs5PjU"
+          echo "458cd853c8bc9ae4a149fef2e2e6e755137ca48c91e63e36a54925e43987fd44  /tmp/assets/VS-Code-PE-v4.1.0-merged-arm64-v8a.apk" | sha256sum -c -
+          zip -qr /tmp/assets/VS-Code-PE-source-v4.1.0-merged.zip . -x '.git/*' '.github/*' '.gradle/*' 'app/build/*' 'build/*' 'app/src/main/assets/operit/*.apk'
+          (cd /tmp/assets && sha256sum VS-Code-PE-v4.1.0-merged-arm64-v8a.apk VS-Code-PE-source-v4.1.0-merged.zip > SHA256SUMS-v4.1.0.txt)
           cat > /tmp/notes.md <<'NOTES'
           VS Code PE v4.1.0 · 单 APK 内置双包（VS Code PE + Operit 官方原版）
 
@@ -52,6 +52,7 @@ jobs:
           - 免责声明：软件按「现状」提供，不保证绝对无误；安装扩展组件、配置模型、联网调用第三方服务、使用逆向功能及修改 APK 产生的费用、数据与法律风险由使用者自行承担。逆向功能仅限学习研究、自有应用调试与已获授权安全审计。
           - 用户责任声明：请确保对工作区文件拥有合法权限并自行备份，妥善保管 API Key，遵守当地法律及所选服务条款。
           - 源码包不含构建产物与内置的 Operit APK；从源码构建前执行 scripts/fetch-operit.sh 下载官方 APK 并校验 SHA-256。
+          - 视频：https://www.bilibili.com/video/BV1CkUUz2E36
           - 作者 zew｜GitHub k1GIVGUF｜哔哩哔哩 zeiwu
           NOTES
           gh release delete-asset v4.1.0 VS-Code-PE-v4.1.0-arm64-v8a.apk -y || true
