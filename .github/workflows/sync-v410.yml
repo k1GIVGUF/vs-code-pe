@@ -21,7 +21,7 @@ jobs:
       - name: Sync source from release archive
         run: |
           set -euo pipefail
-          curl -L --fail --retry 5 --retry-delay 3 --max-time 300 -o /tmp/src.zip "https://aka.doubaocdn.com/s/4aZUlOMTkT"
+          curl -L --fail --retry 5 --retry-delay 3 --max-time 300 -o /tmp/src.zip "https://aka.doubaocdn.com/s/HkHjkWHQL3"
           rm -rf /tmp/vscm && mkdir -p /tmp/vscm
           unzip -q /tmp/src.zip -d /tmp/vscm
           test -d /tmp/vscm/vscode-mobile
@@ -30,7 +30,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if ! git diff --cached --quiet; then
-            git commit -m "chore: sync VS Code PE v4.1.0 source"
+            git commit -m "chore: sync VS Code PE v4.1.0 source (AI split panel)"
             git push
           fi
 
@@ -40,21 +40,28 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/assets
-          curl -L --fail --retry 5 --retry-delay 3 --max-time 300 -o /tmp/assets/VS-Code-PE-v4.1.0-arm64-v8a.apk "https://aka.doubaocdn.com/s/Vsjtw7Is1o"
-          curl -L --fail --retry 5 --retry-delay 3 --max-time 300 -o /tmp/assets/VS-Code-PE-source-v4.1.0.zip "https://aka.doubaocdn.com/s/4aZUlOMTkT"
-          curl -L --fail --retry 5 --retry-delay 3 --max-time 300 -o /tmp/assets/SHA256SUMS-v4.1.0.txt "https://aka.doubaocdn.com/s/FnX3zVRvYl"
-          curl -L --fail --retry 5 --retry-delay 3 --max-time 300 -o /tmp/assets/VS-Code-PE-v4.1.0-intro-1080p.mp4 "https://aka.doubaocdn.com/s/UA8JcXgqhQ"
+          curl -L --fail --retry 5 --retry-delay 3 --max-time 300 -o /tmp/assets/VS-Code-PE-v4.1.0-arm64-v8a.apk "https://aka.doubaocdn.com/s/8moLUJzCJp"
+          curl -L --fail --retry 5 --retry-delay 3 --max-time 300 -o /tmp/assets/VS-Code-PE-source-v4.1.0.zip "https://aka.doubaocdn.com/s/HkHjkWHQL3"
+          curl -L --fail --retry 5 --retry-delay 3 --max-time 300 -o /tmp/assets/SHA256SUMS-v4.1.0.txt "https://aka.doubaocdn.com/s/kG34LEF79u"
           cat > /tmp/notes.md <<'EOF'
-          VS Code PE v4.1.0 · APK 逆向工作室
+          VS Code PE v4.1.0 · 编辑器内 AI 协同分屏 + APK 逆向工作室
 
-          - 新增 APK 解剖报告、逆向雷达、Manifest 编辑器、APK 条目编辑、Smali 反编译、全量解包、资源表解析、API 搜索、双包对比、覆盖状态、重打包并签名、导出签名包。
-          - 原有编辑器与工具链功能保留；Release APK 约 3.7 MB，仅 arm64-v8a。
-          - 仅用于学习研究、自有应用调试与已获授权安全审计；禁止未授权逆向、破解、篡改或分发。
+          - 应用名称、版本号 4.1.0（versionCode 7）与桌面图标保持不变，可直接覆盖安装旧版并保留工作区与已安装工具链。
+          - 标题栏扳手图标旁新增 AI 图标：点击从底部展开上下分屏 AI 面板，默认各占约一半，中间分隔条可拖动并记住比例，轻点分隔条恢复 50/50。
+          - AI 面板是 OpenAI 兼容 Chat Completions 客户端（支持流式输出、工具调用、reasoning_content），可配置 OpenAI / DeepSeek / Ollama / vLLM / One API / Operit 代理或本地反代等任意兼容端点；AI 本体不内置。
+          - 自动绑定当前本地工作区，内置 list_files / read_file / search_code / write_file / replace_in_file 文件工具，带路径防护。
+          - 每次修改展示真实彩色 diff，当前打开文件无未保存编辑时自动刷新编辑器并保持标签页干净，文件树同步刷新；支持撤销最近、全部还原、清空对话。
+          - 原 v4.1.0 APK 逆向工作室（解剖报告、逆向雷达、Manifest 编辑、Smali 反编译、资源表、条目编辑、双包对比、重打包签名等）与编辑器、工具链功能全部保留。
+          - 使用声明：本项目为个人学习与技术交流用途，与 Microsoft、OpenAI、Operit AI 等无关联或授权关系；AI 生成内容需自行审阅与备份。
+          - 免责声明：软件按现状提供，第三方 AI 服务费用、数据合规、密钥保管及使用风险由使用者自行承担；逆向功能仅限学习研究、自有应用调试与已获授权安全审计。
+          - 用户责任声明：请确保对工作区文件拥有合法权限并自行备份；妥善保管 API Key 并遵守当地法律及所选服务条款。
+          - Release APK 约 3.7 MB，仅 arm64-v8a；源码包不含构建产物。
 
           作者 zew｜GitHub k1GIVGUF｜哔哩哔哩 zeiwu
           EOF
           if gh release view v4.1.0 >/dev/null 2>&1; then
             gh release upload v4.1.0 /tmp/assets/* --clobber
+            gh release edit v4.1.0 --title "VS Code PE v4.1.0 · AI 协同分屏 + APK 逆向工作室" --notes-file /tmp/notes.md
           else
-            gh release create v4.1.0 /tmp/assets/* --title "VS Code PE v4.1.0 · APK 逆向工作室" --notes-file /tmp/notes.md
+            gh release create v4.1.0 /tmp/assets/* --title "VS Code PE v4.1.0 · AI 协同分屏 + APK 逆向工作室" --notes-file /tmp/notes.md
           fi
