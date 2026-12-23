@@ -39,6 +39,9 @@ public class WelcomeView extends ScrollView {
 
         default void onOpenCompiler() {
         }
+
+        default void onOpenReverseStudio() {
+        }
     }
 
     private Listener listener;
@@ -73,7 +76,7 @@ public class WelcomeView extends ScrollView {
         content.addView(title, tlp);
 
         TextView sub = new TextView(c);
-        sub.setText("桌面级移动开发环境 · 内置编译器 · 离线工具链按需下载 · 脚本扩展 API");
+        sub.setText("桌面级移动开发环境 · 内置编译器 · APK 逆向工作室 · 离线工具链按需下载");
         sub.setTextColor(Theme.FG_DIM);
         sub.setTextSize(11);
         sub.setGravity(Gravity.CENTER);
@@ -105,6 +108,8 @@ public class WelcomeView extends ScrollView {
                 () -> fire(l -> l.onOpenTerminal())));
         content.addView(walkCard("离线语言工具链", "按需下载并解压（约 1 GB）· Clang · OpenJDK · Python · Node.js · Go · Rust · Git",
                 () -> fire(l -> l.onOpenCompiler())));
+        content.addView(walkCard("APK 逆向工作室", "反编译 · Manifest 回编 · 资源表 · 逆向雷达 · 条目编辑 · 双包对比 · 重打包签名",
+                () -> fire(l -> l.onOpenReverseStudio())));
 
         TextView hint = new TextView(c);
         hint.setText("点击编辑区定位光标 · 长按文件可编译或创建桌面快捷方式 · 点击行号旁标记折叠代码 · 拖动右侧缩略图快速滚动");

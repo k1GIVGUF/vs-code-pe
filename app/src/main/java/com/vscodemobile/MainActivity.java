@@ -67,6 +67,7 @@ import com.vscodemobile.ui.SidebarView;
 import com.vscodemobile.ui.TabStripView;
 import com.vscodemobile.ui.TerminalPanelView;
 import com.vscodemobile.ui.WelcomeView;
+import com.vscodemobile.reverse.ReverseStudioActivity;
 import com.vscodemobile.util.Theme;
 
 import org.json.JSONArray;
@@ -930,6 +931,11 @@ public class MainActivity extends Activity {
             @Override
             public void onOpenCompiler() {
                 showToolchainInfo();
+            }
+
+            @Override
+            public void onOpenReverseStudio() {
+                startActivity(new Intent(MainActivity.this, ReverseStudioActivity.class));
             }
         });
 
@@ -2361,7 +2367,7 @@ public class MainActivity extends Activity {
     // ================================================================ 主菜单 / 状态栏弹窗
 
     private void showMainMenu() {
-        final String[] sections = {"文件", "编辑", "选择", "查看", "转到", "运行", "插件", "终端", "帮助"};
+        final String[] sections = {"文件", "编辑", "选择", "查看", "转到", "运行", "插件", "终端", "逆向", "帮助"};
         new AlertDialog.Builder(this)
                 .setTitle("VS Code PE")
                 .setItems(sections, (d, which) -> showMenuSection(sections[which]))
@@ -2633,6 +2639,9 @@ public class MainActivity extends Activity {
         c.add(new CmdDef("帮助: 插件与语言包管理", "", this::showPluginManagerDialog));
         c.add(new CmdDef("帮助: 关于", "", this::showAbout));
 
+        // ---- 逆向
+        c.add(new CmdDef("逆向: 打开 APK 逆向工作室", "", () -> startActivity(new Intent(MainActivity.this, ReverseStudioActivity.class))));
+        c.add(new CmdDef("逆向: APK 反编译管理器", "", () -> startActivity(new Intent(MainActivity.this, ReverseStudioActivity.class))));
         return c;
     }
 

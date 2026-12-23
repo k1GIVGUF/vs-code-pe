@@ -16,15 +16,30 @@
 - **UI：Java**（纯 Android Framework，无第三方依赖，无 AndroidX）
 - **核心：C++17**（NDK / CMake，JNI 调用，负责词法分析、折叠范围、查找、大纲、补全、诊断、文件读写等）
 - **架构：仅 64 位 `arm64-v8a`**
-- **安装包：约 4 MB 精简 APK**（不含工具链；Release 构建，仅 arm64-v8a，Debug 签名可直接安装）
+- **安装包：约 4 MB 精简 APK**（不含工具链；Release 构建，仅 arm64-v8a，Debug 签名可直接安装；内置 APK 逆向工作室）
 - **离线工具链：约 1.0 GB 压缩包（解压后约 2.9 GB），首次使用按需一次性下载（4 线程分段加速 + 断点续传）**
-- **版本：v4.0.0**（versionCode 6）
+- **版本：v4.1.0**（versionCode 7）
 
 > 说明：这是"复刻"而不是微软 VS Code 的移植——不含 Electron / Monaco / 扩展市场 / LSP / DAP。它把 VS Code Dark+ 的界面、布局与最常用的编辑能力，用 Java + C++ 在手机上重新实现，并在 v2.0 内置了可离线运行的真实语言编译器与常用开发工具链（Clang / OpenJDK / Kotlin / Python / Node.js / Go / Rust / Ruby / PHP / Lua / SQLite / Git 等）。
 
 ---
 
-## 最新版本（v4.0.0 · VS Code PE）
+## 最新版本（v4.1.0 · APK 逆向工作室）
+
+- 版本号 `4.1.0`（versionCode 7），包名保持 `com.vscodemobile`，可直接覆盖安装旧版并保留工作区与已安装工具链。
+- 欢迎页与主菜单新增「逆向」入口，内置 **APK 逆向工作室**：APK 反编译管理器 + APK 编辑器，纯 Java 核心引擎，不依赖外部 apktool / jadx，全部在应用私有目录离线完成。
+- **APK 解剖报告**：解析包名、版本、应用名、min/target/compile SDK、ABI、权限与危险权限、导出组件、Native ABI、ZIP 条目、DEX/类/方法/字段/字符串计数、V1 证书与 v2/v3 签名块状态，支持输出 SHA-256 / MD5。
+- **逆向雷达**：Manifest 风险面（debuggable / allowBackup / cleartext / 导出组件 / 危险权限）、DEX 字符串池敏感特征聚类（动态加载、反射、命令执行、Hook 框架、注入框架、WebView、加解密、网络、Socket、Root 探测等）与 URL / IP 提取；结果用于静态线索审计，不代表实际调用次数或恶意判定。
+- **Manifest 编辑器**：将二进制 AndroidManifest.xml（AXML）解码为可读 XML 文本，保留 `vscm-resmap` / `vscm-attrtypes` 元数据注释，编辑后回编为二进制覆盖，支持还原原始 Manifest。
+- **Smali 反编译**：解析多 DEX 的类、字段、方法并输出 `.smali` 指令级文本，跳过 packed-switch / sparse-switch / fill-array-data payload 数据区；提供 DEX 字符串、类、方法、字段搜索。
+- **全量解包与资源表解析**：解包 APK 内全部条目到 `work/unpacked`；解析 `resources.arsc` 的全局字符串池、包名与资源项（如 `@color/...`、`@string/...`）。
+- **APK 条目编辑器**：列出版本内所有 ZIP 条目，文本条目可直接编辑为 UTF-8 覆盖；二进制条目可十六进制预览并替换为 UTF-8 文本覆盖；支持新增条目、清除覆盖、还原原始。
+- **双包对比**：对比权限、导出组件、Native ABI、ZIP 条目新增/删除/修改、DEX 类集合与统计变化。
+- **重打包并签名**：合并 Manifest 与条目覆盖后重新生成 APK，去除旧签名并使用项目专属 RSA 2048 自签证书生成 V1（JAR）签名；支持导出 / 另存为签名包。
+- **边界与限制**：仅生成 V1 签名，Android 11+ 部分设备要求 V2/V3；Smali 输出为静态指令级可读文本，不保证直接重汇编；复杂资源与混淆代码可能限制解析；不提供将资源反编译为 Java 源码的能力。
+- **免责声明**：APK 逆向工作室仅用于学习研究、自有应用调试与已获授权的安全审计，禁止未授权逆向、破解、篡改或分发他人应用。
+
+### 上一版本（v4.0.0 · VS Code PE）
 
 - 应用名称正式更改为 **VS Code PE**（版本号 `4.0.0`，versionCode 6），包名保持 `com.vscodemobile`，可直接覆盖安装旧版并保留数据与已安装工具链。
 - 桌面图标与欢迎页 Logo 使用桌面版 Visual Studio Code 风格的蓝色折叠带标志。
