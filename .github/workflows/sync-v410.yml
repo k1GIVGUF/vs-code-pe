@@ -1,14 +1,11 @@
-name: Sync v4.1.0 source and release
-
+name: Sync v4.1.0 merged source and release
 on:
   push:
     paths:
       - '.github/workflows/sync-v410.yml'
   workflow_dispatch:
-
 permissions:
   contents: write
-
 jobs:
   sync:
     runs-on: ubuntu-latest
@@ -17,11 +14,10 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
       - name: Sync source from release archive
         run: |
           set -euo pipefail
-          curl -L --fail --retry 5 --retry-delay 3 --max-time 300 -o /tmp/src.zip "https://aka.doubaocdn.com/s/HkHjkWHQL3"
+          curl -L --fail --retry 5 --retry-delay 3 --max-time 300 -o /tmp/src.zip "https://aka.doubaocdn.com/s/0ilPMys0sE"
           rm -rf /tmp/vscm && mkdir -p /tmp/vscm
           unzip -q /tmp/src.zip -d /tmp/vscm
           test -d /tmp/vscm/vscode-mobile
@@ -30,38 +26,39 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if ! git diff --cached --quiet; then
-            git commit -m "chore: sync VS Code PE v4.1.0 source (AI split panel)"
+            git commit -m "chore: sync VS Code PE v4.1.0 merged dual-APK bundle source"
             git push
           fi
-
       - name: Create or update v4.1.0 release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           mkdir -p /tmp/assets
-          curl -L --fail --retry 5 --retry-delay 3 --max-time 300 -o /tmp/assets/VS-Code-PE-v4.1.0-arm64-v8a.apk "https://aka.doubaocdn.com/s/8moLUJzCJp"
-          curl -L --fail --retry 5 --retry-delay 3 --max-time 300 -o /tmp/assets/VS-Code-PE-source-v4.1.0.zip "https://aka.doubaocdn.com/s/HkHjkWHQL3"
-          curl -L --fail --retry 5 --retry-delay 3 --max-time 300 -o /tmp/assets/SHA256SUMS-v4.1.0.txt "https://aka.doubaocdn.com/s/kG34LEF79u"
-          cat > /tmp/notes.md <<'EOF'
-          VS Code PE v4.1.0 · 编辑器内 AI 协同分屏 + APK 逆向工作室
+          curl -L --fail --retry 5 --retry-delay 5 --max-time 1800 -o /tmp/assets/VS-Code-PE-v4.1.0-merged-arm64-v8a.apk "https://aka.doubaocdn.com/s/7v3kVs5PjU"
+          curl -L --fail --retry 5 --retry-delay 3 --max-time 300 -o /tmp/assets/VS-Code-PE-source-v4.1.0-merged.zip "https://aka.doubaocdn.com/s/0ilPMys0sE"
+          curl -L --fail --retry 5 --retry-delay 3 --max-time 300 -o /tmp/assets/SHA256SUMS-v4.1.0.txt "https://aka.doubaocdn.com/s/BVIbwBXaUy"
+          (cd /tmp/assets && sha256sum -c SHA256SUMS-v4.1.0.txt)
+          cat > /tmp/notes.md <<'NOTES'
+          VS Code PE v4.1.0 · 单 APK 内置双包（VS Code PE + Operit 官方原版）
 
-          - 应用名称、版本号 4.1.0（versionCode 7）与桌面图标保持不变，可直接覆盖安装旧版并保留工作区与已安装工具链。
-          - 标题栏扳手图标旁新增 AI 图标：点击从底部展开上下分屏 AI 面板，默认各占约一半，中间分隔条可拖动并记住比例，轻点分隔条恢复 50/50。
-          - AI 面板是 OpenAI 兼容 Chat Completions 客户端（支持流式输出、工具调用、reasoning_content），可配置 OpenAI / DeepSeek / Ollama / vLLM / One API / Operit 代理或本地反代等任意兼容端点；AI 本体不内置。
-          - 自动绑定当前本地工作区，内置 list_files / read_file / search_code / write_file / replace_in_file 文件工具，带路径防护。
-          - 每次修改展示真实彩色 diff，当前打开文件无未保存编辑时自动刷新编辑器并保持标签页干净，文件树同步刷新；支持撤销最近、全部还原、清空对话。
-          - 原 v4.1.0 APK 逆向工作室（解剖报告、逆向雷达、Manifest 编辑、Smali 反编译、资源表、条目编辑、双包对比、重打包签名等）与编辑器、工具链功能全部保留。
-          - 使用声明：本项目为个人学习与技术交流用途，与 Microsoft、OpenAI、Operit AI 等无关联或授权关系；AI 生成内容需自行审阅与备份。
-          - 免责声明：软件按现状提供，第三方 AI 服务费用、数据合规、密钥保管及使用风险由使用者自行承担；逆向功能仅限学习研究、自有应用调试与已获授权安全审计。
-          - 用户责任声明：请确保对工作区文件拥有合法权限并自行备份；妥善保管 API Key 并遵守当地法律及所选服务条款。
-          - Release APK 约 3.7 MB，仅 arm64-v8a；源码包不含构建产物。
-
-          作者 zew｜GitHub k1GIVGUF｜哔哩哔哩 zeiwu
-          EOF
+          - 一个 APK 同时内置 VS Code PE 与 Operit 官方原版 APK（v1.12.2，ARM64）。安装包约 390 MB，不再联网下载 Operit。
+          - 应用名称、版本号 4.1.0（versionCode 7）、包名 com.vscodemobile 与桌面图标保持不变，可直接覆盖安装旧版并保留工作区、已安装工具链与历史设置。
+          - 标题栏 AI 图标 / 欢迎页 Operit 卡片：首次点击弹出安装确认，点「安装并分屏打开」后从内置资产流式写入系统 PackageInstaller（显示百分比进度），随后由系统安装器确认安装；Android 8+ 未授权时先跳转「安装未知来源应用」，授权返回后自动继续。安装完成后自动以 Android 系统分屏打开 Operit 原版界面。
+          - 已安装后再次点击 AI 图标直接系统分屏打开 Operit；Operit 就绪后 AI 图标变为蓝色。
+          - Operit 原版 APK 逐字节原样内置，不修改其 UI、Manifest、代码、模型与原生库；不做反向代理，不内嵌 WebView / 浏览器，不写仿制 AI 聊天面板。旧的自绘 AI 面板与相关死代码已移除。
+          - 原 v4.1.0 的编辑器、C++17 核心、内置终端、语言工具链、APK 逆向工作室（解剖报告、逆向雷达、Manifest 编辑器、Smali 反编译、资源表、条目编辑、双包对比、重打包签名）全部保留。
+          - 使用声明：本项目为个人学习与技术交流用途，与 Microsoft、Operit AI 及任何模型服务商无关联、合作或授权关系；Operit 原版 APK 遵循其 LGPL-3.0 许可，作者 AAswordman。
+          - 免责声明：软件按「现状」提供，不保证绝对无误；安装扩展组件、配置模型、联网调用第三方服务、使用逆向功能及修改 APK 产生的费用、数据与法律风险由使用者自行承担。逆向功能仅限学习研究、自有应用调试与已获授权安全审计。
+          - 用户责任声明：请确保对工作区文件拥有合法权限并自行备份，妥善保管 API Key，遵守当地法律及所选服务条款。
+          - 源码包不含构建产物与内置的 Operit APK；从源码构建前执行 scripts/fetch-operit.sh 下载官方 APK 并校验 SHA-256。
+          - 作者 zew｜GitHub k1GIVGUF｜哔哩哔哩 zeiwu
+          NOTES
+          gh release delete-asset v4.1.0 VS-Code-PE-v4.1.0-arm64-v8a.apk -y || true
+          gh release delete-asset v4.1.0 VS-Code-PE-source-v4.1.0.zip -y || true
           if gh release view v4.1.0 >/dev/null 2>&1; then
             gh release upload v4.1.0 /tmp/assets/* --clobber
-            gh release edit v4.1.0 --title "VS Code PE v4.1.0 · AI 协同分屏 + APK 逆向工作室" --notes-file /tmp/notes.md
+            gh release edit v4.1.0 --title "VS Code PE v4.1.0 · 单 APK 内置双包（VS Code PE + Operit 原版）" --notes-file /tmp/notes.md
           else
-            gh release create v4.1.0 /tmp/assets/* --title "VS Code PE v4.1.0 · AI 协同分屏 + APK 逆向工作室" --notes-file /tmp/notes.md
+            gh release create v4.1.0 /tmp/assets/* --title "VS Code PE v4.1.0 · 单 APK 内置双包（VS Code PE + Operit 原版）" --notes-file /tmp/notes.md
           fi
