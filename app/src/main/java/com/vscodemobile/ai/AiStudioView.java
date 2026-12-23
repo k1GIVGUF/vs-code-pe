@@ -52,6 +52,8 @@ import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -186,6 +188,27 @@ extends LinearLayout {
         quick.addView(this.filesBtnGap());
         quick.addView((View)clearBtn);
         root.addView((View)quick);
+        HorizontalScrollView quickPrompts = new HorizontalScrollView((Context)this.host);
+        quickPrompts.setHorizontalScrollBarEnabled(false);
+        quickPrompts.setBackgroundColor(-14998996);
+        LinearLayout qpRow = ReverseUi.horizontal((Context)this.host);
+        qpRow.setPadding(Theme.dp((Context)this.host, 8.0f), 0, Theme.dp((Context)this.host, 8.0f), Theme.dp((Context)this.host, 6.0f));
+        String[][] actions = new String[][]{
+            {"解释当前文件", "请阅读当前打开的文件，用简洁的中文解释它的作用、关键结构和执行流程，不要修改任何文件。"},
+            {"检查并修复", "请阅读当前打开的文件，查找可能的 Bug、空指针、资源泄漏和边界问题；确认后直接用 replace_in_file 修复，并说明改了什么。"},
+            {"补全注释", "请阅读当前打开的文件，为关键的类、函数和复杂逻辑补充简洁的中文注释，只做必要修改，不要改变原有逻辑。"},
+            {"生成 README", "请先 list_files 了解当前工作区，然后生成或更新 README.md，说明项目用途、目录结构、运行方式和注意事项。"}
+        };
+        for (String[] act : actions) {
+            final String prompt = act[1];
+            Button chip = this.smallBtn(act[0]);
+            chip.setOnClickListener(v -> this.sendQuickPrompt(prompt));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+            clp.rightMargin = Theme.dp((Context)this.host, 6.0f);
+            qpRow.addView((View)chip, (ViewGroup.LayoutParams)clp);
+        }
+        quickPrompts.addView((View)qpRow, new FrameLayout.LayoutParams(-2, -2));
+        root.addView((View)quickPrompts, (ViewGroup.LayoutParams)new LinearLayout.LayoutParams(-1, -2));
         LinearLayout inputBar = ReverseUi.horizontal((Context)this.host);
         inputBar.setBackgroundColor(-14342874);
         inputBar.setPadding(Theme.dp((Context)this.host, 8.0f), Theme.dp((Context)this.host, 6.0f), Theme.dp((Context)this.host, 8.0f), Theme.dp((Context)this.host, 6.0f));
@@ -738,6 +761,22 @@ extends LinearLayout {
             out.append(line.charAt(i));
             ++i;
         }
+    }
+
+    /** 快捷动作：由命令面板或快捷标签触发，直接发送预设指令。 */
+    public void sendQuickPrompt(String prompt) {
+        if (prompt == null || prompt.trim().isEmpty()) return;
+        if (this.busy) {
+            this.toast("AI 正在执行，请先停止或稍候");
+            return;
+        }
+        if (this.config == null || !this.config.isConfigured()) {
+            this.toast("请先配置模型端点与模型名");
+            this.showSettings();
+            return;
+        }
+        this.input.setText(prompt);
+        this.onSendClicked();
     }
 
     private void onSendClicked() {

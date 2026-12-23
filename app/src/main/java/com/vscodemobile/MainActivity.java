@@ -528,6 +528,13 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void runAiQuickAction(String prompt) {
+        openAiSplit();
+        ui.post(() -> {
+            if (aiView != null) aiView.sendQuickPrompt(prompt);
+        });
+    }
+
     /** AI 修改文件后：无未保存编辑则自动刷新编辑器，并刷新文件树。 */
     private void onAiWorkspaceFileChanged(String relPath) {
         runOnUiThread(() -> {
@@ -2975,6 +2982,10 @@ public class MainActivity extends Activity {
                 if (aiView != null) aiView.showSettings();
             });
         }));
+        c.add(new CmdDef("AI: 解释当前文件", "", () -> runAiQuickAction("请阅读当前打开的文件，用简洁的中文解释它的作用、关键结构和执行流程，不要修改任何文件。")));
+        c.add(new CmdDef("AI: 检查并修复当前文件", "", () -> runAiQuickAction("请阅读当前打开的文件，查找可能的 Bug、空指针、资源泄漏和边界问题；确认后直接用 replace_in_file 修复，并说明改了什么。")));
+        c.add(new CmdDef("AI: 为当前文件补全注释", "", () -> runAiQuickAction("请阅读当前打开的文件，为关键的类、函数和复杂逻辑补充简洁的中文注释，只做必要修改，不要改变原有逻辑。")));
+        c.add(new CmdDef("AI: 生成或更新项目 README", "", () -> runAiQuickAction("请先 list_files 了解当前工作区，然后生成或更新 README.md，说明项目用途、目录结构、运行方式和注意事项。")));
         return c;
     }
 
