@@ -3,6 +3,8 @@
 
     <!-- 用于按需下载语言包与离线工具链（用户确认后才会联网） -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <!-- v3.0 脚本 API（类 Termux:API）：震动 / 通知 / 悬浮窗 -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -68,6 +70,9 @@
         <activity
             android:name=".reverse.ReportActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
+            android:exported="false" />
+        <receiver
+            android:name=".OperitInstallReceiver"
             android:exported="false" />
         <receiver
             android:name=".ShortcutPinReceiver"

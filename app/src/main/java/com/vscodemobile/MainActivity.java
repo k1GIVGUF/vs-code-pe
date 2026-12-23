@@ -69,7 +69,6 @@ import com.vscodemobile.ui.TabStripView;
 import com.vscodemobile.ui.TerminalPanelView;
 import com.vscodemobile.ui.WelcomeView;
 import com.vscodemobile.reverse.ReverseStudioActivity;
-import com.vscodemobile.ai.AiStudioView;
 import com.vscodemobile.util.Theme;
 
 import org.json.JSONArray;
@@ -148,18 +147,9 @@ public class MainActivity extends Activity {
     private static final String ACTION_RUN_SCRIPT = "com.vscodemobile.action.RUN_SCRIPT";
     private static final String EXTRA_SCRIPT_PATH = "script_path";
     private boolean gitRefreshing = false;
-    // AI 编辑器内分屏面板
+    // 编辑器主体与 Operit 入口
     private LinearLayout editorBody;
-    private LinearLayout splitHost;
-    private FrameLayout aiPanelContainer;
-    private View aiDivider;
-    private View aiDividerPill;
-    private AiStudioView aiView;
-    private boolean aiSplitOpen = false;
-    private float aiTopWeight = 500f;
-    private float aiBottomWeight = 500f;
     private ImageView aiTitleBtn;
-    private boolean aiSafNoticeShown = false;
 
     private static final int SAMPLE_VERSION = 5;
     private FileDockView fileDock;
@@ -234,14 +224,16 @@ public class MainActivity extends Activity {
         setIntent(intent);
         handleViewIntent(intent);
         handleScriptShortcutIntent(intent);
+        try {
+            OperitLauncher.onResume(this);
+        } catch (Throwable ignored) {
+        }
+        updateAiTitleIcon();
     }
 
     @Override
     protected void onDestroy() {
-        try {
-            if (aiView != null) aiView.onDestroy();
-        } catch (Throwable ignored) {
-        }
+        OperitLauncher.detach(this);
         if (isFinishing()) {
             try {
                 ScriptApiManager.stop();
@@ -273,9 +265,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (aiSplitOpen) {
-            closeAiSplit();
-        } else if (sidebarOpen) {
+        if (sidebarOpen) {
             closeSidebar();
         } else if (findBar.getVisibility() == View.VISIBLE) {
             closeFind();
@@ -311,6 +301,20 @@ public class MainActivity extends Activity {
         return iv;
     }
 
+    private void updateAiTitleIcon() {
+        if (aiTitleBtn != null) {
+            aiTitleBtn.setColorFilter(OperitLauncher.isInstalled(this) ? 0xFF3798FF : 0xFFC5C5C5);
+        }
+    }
+
+    private void toggleAiSplit() {
+        OperitLauncher.open(this);
+    }
+
+    private void openAiSplit() {
+        OperitLauncher.open(this);
+    }
+
     private void buildUi() {
         root = new FrameLayout(this);
         root.setBackgroundColor(Theme.BG_EDITOR);
@@ -342,6 +346,7 @@ public class MainActivity extends Activity {
         titleBar.addView(iconBtn(R.drawable.ic_play, this::runCurrentFile));
         titleBar.addView(iconBtn(R.drawable.ic_build, this::compileAndRunCurrent));
         aiTitleBtn = iconBtn(R.drawable.ic_ai, this::toggleAiSplit);
+        aiTitleBtn.setContentDescription("打开 Operit AI（内置官方原版）");
         titleBar.addView(aiTitleBtn);
         titleBar.addView(iconBtn(R.drawable.ic_save, () -> saveActive(false)));
         titleBar.addView(iconBtn(R.drawable.ic_more, this::showCommandPalette));
@@ -547,18 +552,7 @@ public class MainActivity extends Activity {
             body.addView(fileDock, new LinearLayout.LayoutParams(dp(prefs.dockWidth()), ViewGroup.LayoutParams.MATCH_PARENT));
             body.addView(editorColumn);
         }
-        splitHost = new LinearLayout(this);
-        splitHost.setOrientation(LinearLayout.VERTICAL);
-        splitHost.setBackgroundColor(Theme.BG_EDITOR);
-        splitHost.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        aiDivider = buildAiDivider();
-        aiDivider.setVisibility(View.GONE);
-        splitHost.addView(aiDivider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(14)));
-        aiPanelContainer = new FrameLayout(this);
-        aiPanelContainer.setBackgroundColor(Theme.BG_EDITOR);
-        aiPanelContainer.setVisibility(View.GONE);
-        splitHost.addView(aiPanelContainer, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0f));
-        column.addView(splitHost, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        column.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         // ---------- 状态栏 ----------
         LinearLayout statusBar = new LinearLayout(this);
@@ -1942,271 +1936,15 @@ public class MainActivity extends Activity {
         return "文件";
     }
 
-    // ================================================================ AI 编辑器内分屏
-
-    private View buildAiDivider() {
-        LinearLayout d = new LinearLayout(this);
-        d.setOrientation(LinearLayout.HORIZONTAL);
-        d.setGravity(Gravity.CENTER);
-        d.setBackgroundColor(0xFF161B22);
-        d.setClickable(true);
-        d.setFocusable(true);
-        aiDividerPill = new View(this);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(0xFF3D4855);
-        g.setCornerRadius(dp(2));
-        aiDividerPill.setBackground(g);
-        d.addView(aiDividerPill, new LinearLayout.LayoutParams(dp(44), dp(3)));
-        d.setOnTouchListener(new View.OnTouchListener() {
-            float downRawY;
-            int startTop;
-            int startBottom;
-            boolean moved;
-            float startTopW;
-            float startBottomW;
-
-            @Override
-            public boolean onTouch(View v, MotionEvent e) {
-                switch (e.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN:
-                        downRawY = e.getRawY();
-                        moved = false;
-                        startTopW = aiTopWeight;
-                        startBottomW = aiBottomWeight;
-                        startTop = editorBody.getHeight();
-                        startBottom = aiPanelContainer.getHeight();
-                        if (aiDividerPill != null) {
-                            GradientDrawable gg = new GradientDrawable();
-                            gg.setColor(0xFF3794FF);
-                            gg.setCornerRadius(dp(2));
-                            aiDividerPill.setBackground(gg);
-                        }
-                        return true;
-                    case MotionEvent.ACTION_MOVE: {
-                        float dy = e.getRawY() - downRawY;
-                        if (Math.abs(dy) > dp(2)) moved = true;
-                        int total = editorBody.getHeight() + aiPanelContainer.getHeight();
-                        if (total <= 0) total = splitHost.getHeight() - dp(14);
-                        int newTop = (int) (startTop + dy);
-                        int minTop = dp(110);
-                        int minBottom = dp(150);
-                        newTop = Math.max(minTop, Math.min(newTop, Math.max(minTop, total - minBottom)));
-                        int newBottom = Math.max(1, total - newTop);
-                        aiTopWeight = newTop;
-                        aiBottomWeight = newBottom;
-                        applyAiSplitWeights();
-                        return true;
-                    }
-                    case MotionEvent.ACTION_UP:
-                    case MotionEvent.ACTION_CANCEL:
-                        if (aiDividerPill != null) {
-                            GradientDrawable gg = new GradientDrawable();
-                            gg.setColor(0xFF3D4855);
-                            gg.setCornerRadius(dp(2));
-                            aiDividerPill.setBackground(gg);
-                        }
-                        if (e.getActionMasked() == MotionEvent.ACTION_UP) {
-                            if (!moved) {
-                                // 轻点分隔条：恢复 50 / 50 分屏
-                                aiTopWeight = 500f;
-                                aiBottomWeight = 500f;
-                                applyAiSplitWeights();
-                            }
-                            float totalW = aiTopWeight + aiBottomWeight;
-                            if (totalW > 0) {
-                                getSharedPreferences("vscode_mobile", MODE_PRIVATE).edit().putFloat("ai_split_ratio", aiTopWeight / totalW).apply();
-                            }
-                        } else {
-                            aiTopWeight = startTopW;
-                            aiBottomWeight = startBottomW;
-                            applyAiSplitWeights();
-                        }
-                        return true;
-                }
-                return false;
-            }
-        });
-        return d;
-    }
-
-    private void applyAiSplitWeights() {
-        if (editorBody == null || aiPanelContainer == null) return;
-        ViewGroup.LayoutParams lp1 = editorBody.getLayoutParams();
-        if (lp1 instanceof LinearLayout.LayoutParams) {
-            LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) lp1;
-            p.width = ViewGroup.LayoutParams.MATCH_PARENT;
-            p.height = 0;
-            p.weight = aiTopWeight;
-            editorBody.setLayoutParams(p);
-        }
-        ViewGroup.LayoutParams lp2 = aiPanelContainer.getLayoutParams();
-        if (lp2 instanceof LinearLayout.LayoutParams) {
-            LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) lp2;
-            p.width = ViewGroup.LayoutParams.MATCH_PARENT;
-            p.height = 0;
-            p.weight = aiBottomWeight;
-            aiPanelContainer.setLayoutParams(p);
-        }
-        if (splitHost != null) splitHost.requestLayout();
-    }
-
-    private void updateAiTitleIcon() {
-        if (aiTitleBtn != null) {
-            aiTitleBtn.setColorFilter(aiSplitOpen ? 0xFF3798FF : 0xFFC5C5C5);
-        }
-    }
-
-    private void toggleAiSplit() {
-        if (aiSplitOpen) closeAiSplit();
-        else openAiSplit();
-    }
-
-    private void openAiSplit() {
-        if (aiSplitOpen) return;
-        ensureAiView();
-        aiSplitOpen = true;
-        if (aiDivider != null) aiDivider.setVisibility(View.VISIBLE);
-        if (aiPanelContainer != null) aiPanelContainer.setVisibility(View.VISIBLE);
-        float ratio = getSharedPreferences("vscode_mobile", MODE_PRIVATE).getFloat("ai_split_ratio", 0.5f);
-        if (ratio < 0.18f || ratio > 0.82f) ratio = 0.5f;
-        aiTopWeight = ratio * 1000f;
-        aiBottomWeight = (1f - ratio) * 1000f;
-        applyAiSplitWeights();
-        updateAiTitleIcon();
-        hideSoftInputForAi();
-        try {
-            if (aiView != null) {
-                aiView.bindWorkspace(resolveAiWorkspaceRoot());
-                aiView.setCurrentFileRel(currentFileRelTo(aiView.currentWorkspacePath()));
-            }
-        } catch (Exception ignored) {
-        }
-    }
-
-    private void ensureAiView() {
-        if (aiView != null) {
-            if (aiPanelContainer != null && aiView.getParent() == null) {
-                aiPanelContainer.addView(aiView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            }
-            return;
-        }
-        String rel = "";
-        try {
-            File root = resolveAiWorkspaceRoot();
-            rel = currentFileRelTo(root == null ? "" : root.getAbsolutePath());
-        } catch (Exception ignored) {
-        }
-        aiView = new AiStudioView(this, rel);
-        aiView.setFileChangeListener(this::onAiWorkspaceFileChanged);
-        if (aiPanelContainer != null) {
-            aiPanelContainer.addView(aiView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        }
-    }
-
-    private File resolveAiWorkspaceRoot() {
-        try {
-            if (fs != null && fs.isLocal()) {
-                File f = new File(fs.rootId());
-                if (f.isDirectory() && f.canWrite()) return f;
-                if (f.isDirectory()) {
-                    // 某些外置存储目录 canWrite 判断不准，尝试创建探针文件
-                    File probe = new File(f, ".vscm_ai_write_test");
-                    try {
-                        if (probe.createNewFile() || probe.exists()) {
-                            probe.delete();
-                            return f;
-                        }
-                    } catch (Exception ignored) {
-                    }
-                }
-            } else if (fs != null && !fs.isLocal() && !aiSafNoticeShown) {
-                aiSafNoticeShown = true;
-                toast("当前是 SAF 文件夹，AI 将使用默认本地工作区");
-            }
-        } catch (Exception ignored) {
-        }
-        File def = new File(getFilesDir(), "workspace");
-        if (!def.exists()) def.mkdirs();
-        return def;
-    }
-
-    private String currentFileRelTo(String rootPath) {
-        try {
-            if (rootPath == null || rootPath.isEmpty()) return "";
-            if (activeTab < 0 || activeTab >= tabs.size()) return "";
-            Tab cur = tabs.get(activeTab);
-            if (cur == null || cur.fs == null || !cur.fs.isLocal() || cur.entry == null || cur.entry.dir) return "";
-            File root = new File(rootPath).getCanonicalFile();
-            File f = new File(cur.fs.pathOf(cur.entry.id)).getCanonicalFile();
-            String rp = root.getAbsolutePath();
-            String fp = f.getAbsolutePath();
-            String prefix = rp.endsWith(File.separator) ? rp : rp + File.separator;
-            if (fp.startsWith(prefix)) return fp.substring(prefix.length()).replace(File.separatorChar, '/');
-        } catch (Exception ignored) {
-        }
-        return "";
-    }
-
-    private void closeAiSplit() {
-        if (!aiSplitOpen) return;
-        hideSoftInputForAi();
-        aiSplitOpen = false;
-        if (aiPanelContainer != null) aiPanelContainer.setVisibility(View.GONE);
-        if (aiDivider != null) aiDivider.setVisibility(View.GONE);
-        if (editorBody != null && editorBody.getLayoutParams() instanceof LinearLayout.LayoutParams) {
-            LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) editorBody.getLayoutParams();
-            p.width = ViewGroup.LayoutParams.MATCH_PARENT;
-            p.height = 0;
-            p.weight = 1f;
-            editorBody.setLayoutParams(p);
-        }
-        updateAiTitleIcon();
-        if (splitHost != null) splitHost.requestLayout();
-    }
-
-    private void hideSoftInputForAi() {
-        try {
-            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-            if (imm != null) imm.hideSoftInputFromWindow(getWindow().getDecorView().getWindowToken(), 0);
-        } catch (Exception ignored) {
-        }
-    }
-
-    /** AI 修改文件后：自动刷新当前编辑器中的同名文件，并刷新文件树。 */
-    private void onAiWorkspaceFileChanged(String relPath) {
-        runOnUiThread(() -> {
-            try {
-                if (aiView == null || relPath == null || relPath.isEmpty()) return;
-                File root = new File(aiView.currentWorkspacePath()).getCanonicalFile();
-                File changed = new File(root, relPath).getCanonicalFile();
-                if (activeTab >= 0 && activeTab < tabs.size()) {
-                    Tab t = tabs.get(activeTab);
-                    if (t != null && t.fs != null && t.fs.isLocal() && t.entry != null && !t.entry.dir && t.state != null) {
-                        File cur = new File(t.fs.pathOf(t.entry.id)).getCanonicalFile();
-                        if (cur.equals(changed) && cur.isFile()) {
-                            String disk = t.fs.read(t.entry.id);
-                            String shown = editor.getText();
-                            if (disk != null && !disk.equals(shown)) {
-                                if (!t.state.dirty) {
-                                    editor.applyDiskContent(disk);
-                                    toast("AI 已更新当前文件：" + t.name);
-                                } else {
-                                    toast("AI 修改了当前文件，已保留你的未保存编辑");
-                                }
-                            }
-                        }
-                    }
-                }
-                if (fs != null && fs.isLocal() && sidebar != null) sidebar.refreshTree();
-            } catch (Exception ignored) {
-            }
-        });
-    }
-
     @Override
     protected void onResume() {
         super.onResume();
-        // 从 AI 工作室 / APP 创建器等页面返回后，同步外部改动与文件树
+        try {
+            OperitLauncher.onResume(this);
+        } catch (Throwable ignored) {
+        }
+        updateAiTitleIcon();
+        // 从 Operit / 安装器等页面返回后，同步外部改动与文件树
         try {
             if (activeTab >= 0 && activeTab < tabs.size()) {
                 Tab t = tabs.get(activeTab);
@@ -2972,15 +2710,8 @@ public class MainActivity extends Activity {
         c.add(new CmdDef("逆向: 打开 APK 逆向工作室", "", () -> startActivity(new Intent(MainActivity.this, ReverseStudioActivity.class))));
         c.add(new CmdDef("逆向: APK 反编译管理器", "", () -> startActivity(new Intent(MainActivity.this, ReverseStudioActivity.class))));
 
-        // ---- AI 协同（编辑器内分屏，同页使用）
-        c.add(new CmdDef("AI: 打开 AI 协同面板（编辑器分屏）", "", this::openAiSplit));
-        c.add(new CmdDef("AI: 关闭 AI 协同面板", "", this::closeAiSplit));
-        c.add(new CmdDef("AI: AI 模型与工作区设置", "", () -> {
-            openAiSplit();
-            ui.post(() -> {
-                if (aiView != null) aiView.showSettings();
-            });
-        }));
+        // ---- Operit 原版（单 APK 内置双包，安装后系统分屏打开）
+        c.add(new CmdDef("Operit: 安装 / 打开内置官方原版", "", this::openAiSplit));
         return c;
     }
 
