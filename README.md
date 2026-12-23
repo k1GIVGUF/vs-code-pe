@@ -8,7 +8,7 @@
 
 - 本项目为个人学习与技术交流用途，与 Microsoft Corporation 无任何关联、合作或授权关系。
 - “VS Code”“Visual Studio Code”等名称与商标归 Microsoft 所有，本项目仅为界面与编辑体验的独立复刻实现，不包含微软源码或官方扩展。
-- 本安装包以“单 APK 内置双包”的方式携带 Operit 官方原版 APK（未修改其代码、资源与 UI），首次使用时由系统安装器安装为独立应用，再以 Android 系统分屏打开。本项目不提供反向代理、不内嵌浏览器、不内置任何大模型，也不代表与 Operit AI 或任何模型服务商存在合作、认可或授权关系；模型、API Key 与数据均由使用者在 Operit 内自行配置。
+- 本应用内置轻量 AI 工作区助手（自研原生面板，随应用一体提供，无需安装任何第二个软件，不采用反向代理或 WebView）。AI 的模型能力由使用者自行配置的 OpenAI 兼容端点（OpenAI / DeepSeek / 通义 / OpenRouter / 本地 Ollama 等）提供；本项目不内置大模型，也不代表与任何模型服务商存在合作、认可或授权关系。
 - APK 逆向工作室仅用于学习研究、自有应用调试与已获授权的安全审计，禁止未授权逆向、破解、篡改或分发他人应用。
 
 ### 免责声明
@@ -31,7 +31,7 @@
 - **UI：Java**（纯 Android Framework，无第三方依赖，无 AndroidX）
 - **核心：C++17**（NDK / CMake，JNI 调用，负责词法分析、折叠范围、查找、大纲、补全、诊断、文件读写等）
 - **架构：仅 64 位 `arm64-v8a`**
-- **安装包：约 390 MB 合包 APK**（Release 构建，仅 arm64-v8a，Debug 签名可直接安装；内含本应用与 Operit 官方原版 APK，另含 APK 逆向工作室与离线工具链下载入口）
+- **安装包：约 3.7 MB 轻量 APK**（Release 构建，仅 arm64-v8a，Debug 签名可直接安装；含内置 AI 工作区助手、APK 逆向工作室与离线工具链下载入口）
 - **离线工具链：约 1.0 GB 压缩包（解压后约 2.9 GB），首次使用按需一次性下载（4 线程分段加速 + 断点续传）**
 - **版本：v4.1.0**（versionCode 7）
 
@@ -39,19 +39,22 @@
 
 ---
 
-## 最新版本（v4.1.0 · 单 APK 内置双包 + APK 逆向工作室）
+## 最新版本（v4.1.0 · 内置 AI 工作区助手 + APK 逆向工作室）
 
-> 应用名称、版本号 `4.1.0`（versionCode 7）、包名 `com.vscodemobile` 与桌面图标均保持不变，可直接覆盖安装旧版并保留工作区与已安装工具链；原 v4.1.0 的 APK 逆向工作室等功能全部保留。
+> 应用名称、版本号 `4.1.0`（versionCode 7）、包名 `com.vscodemobile` 与桌面图标均保持不变，可直接覆盖安装旧版并保留工作区与已安装工具链；原 v4.1.0 的编辑器、终端、工具链与 APK 逆向工作室等功能全部保留。
 
-### Operit AI（单 APK 内置双包，原版 UI 零改动）
+### 内置 AI 工作区助手（随应用一体提供，打开即用，无需安装第二个软件）
 
-- **打包方式**：发布 APK 的 `assets/operit/Operit-AI-v1.12.2.apk` 内直接携带 Operit 官方原版 ARM64 APK（v1.12.2，SHA-256 `a04d283464b72d5734af22bff77a025c2b56b5679a95cbe5d57b8c31b41c0cb0`，与官方 Release 文件逐字节一致）。下载一个 APK 即同时拿到 VS Code PE 与 Operit 原版，不再联网下载 Operit。
-- **入口**：标题栏扳手图标右侧的 AI 图标（欢迎页也有「Operit AI（内置官方原版）」卡片）；点击后检测本机是否已安装 `com.ai.assistance.operit`。
-- **首次使用**：点击「安装并分屏打开」，应用从内置资产流式写入系统 `PackageInstaller` 会话（带百分比进度），随后由系统安装器确认安装；Android 8+ 若未授权，会先跳到「安装未知来源应用」页面，授权返回后自动继续。安装完成后自动以 Android 系统分屏（`FLAG_ACTIVITY_LAUNCH_ADJACENT`）打开 Operit 原版界面，VS Code PE 与 Operit 并排显示。
-- **已安装后**：再次点击 AI 图标直接以系统分屏打开 Operit 原版；AI 图标在 Operit 就绪后变为蓝色。
-- **不改 UI、不砍功能**：Operit 原版 APK 原样内置，不修改其 Manifest、代码、资源、模型与原生库；不采用反向代理、不内嵌 WebView / 浏览器、不写仿制聊天面板。之前 v4.1.0 的编辑器、终端、编译工具链、APK 逆向工作室（解剖报告、逆向雷达、Manifest 编辑器、Smali 反编译、资源表、条目编辑、双包对比、重打包签名）全部保留。
-- **体积说明**：Operit 官方原版 APK 本身约 386 MB（含语音模型、Ubuntu 根文件系统、apktool 包、多 DEX 与 arm64 原生库），合包后约 390 MB；由于要求保留 Operit 全部功能、不裁剪官方内容，体积高于纯精简版。
-- **声明**：Operit AI 为独立开源项目（LGPL-3.0，作者 AAswordman，<https://github.com/AAswordman/Operit>）；本项目仅原样内置并调起其官方发布包，与 Operit 项目不存在合作、认可或授权关系。安装扩展组件、配置模型、联网调用服务及使用 Operit 产生的费用与风险由使用者自行承担。
+- **一体化形态**：AI 面板是应用内的原生分屏组件，与 VS Code PE 同一个 APK、同一个进程、同一套工作区数据；不内置第二个 APK，不调起系统安装器，不采用反向代理、WebView / 浏览器，也不需要用户在两个应用之间来回切换或当“传话筒”。
+- **入口与 UI**：标题栏扳手图标右侧的 AI 图标（欢迎页也有「内置 AI 工作区助手」卡片；命令面板提供「AI: 打开 / 收起内置 AI 工作区助手」「AI: 配置模型与 API 端点」）。点击后上半部分编辑区压缩、下半部分展开 AI 面板；中间分隔条可上下拖动调整比例（松手自动记住，单击恢复 50/50）；再次点击 AI 图标或按返回键收起。图标展开时为蓝色。
+- **直接操作当前工作区**：AI 绑定当前本地工作区根目录与当前编辑器里打开的文件（相对路径随标签切换同步更新），通过 OpenAI 兼容的工具调用直接执行 `list_files` / `read_file` / `search_code` / `write_file` / `replace_in_file`：
+  - 修改已有文件优先做精确局部替换，新文件或重写才整文件写入；
+  - 每次改动在对话中实时显示 diff，并支持一键撤销；
+  - AI 写入磁盘后，若当前标签没有未保存编辑会自动刷新编辑器内容并提示，文件树同步刷新；若当前标签有未保存编辑，则保留用户内容不覆盖，避免丢失手工修改。
+- **模型配置**：点击 AI 面板右上角设置，可填写任意 OpenAI 兼容端点（只填 Base URL 会自动补全路径）、API Key、模型名与额外请求头；支持流式输出、推理内容折叠展示、多轮工具调用（单轮最多 12 轮）与会话持久化。API Key 仅保存在本机应用私有存储（`vscode_mobile` SharedPreferences）。
+- **工作区兜底**：当前打开的是 SAF 外部文件夹时，AI 使用应用私有目录 `files/workspace` 作为本地工作区，并在首次提示；普通本地工作区直接绑定该目录。
+- **体积说明**：本版已移除早期试验性的 386 MB Operit 安装包资产与安装器，发布 APK 约 3.7 MB。
+- **声明**：AI 生成或修改的代码、命令与文件可能不准确或不完整，使用前请自行审阅、测试并备份；第三方模型服务的费用、额度、数据与隐私责任由使用者自行承担。
 
 ### APK 逆向工作室（原 v4.1.0 功能，全部保留）
 
@@ -515,3 +518,14 @@ g++ -std=c++17 -O2 -o /tmp/host_test \
 12. **自动保存**：退到后台时静默保存；开启「自动保存」后停止输入约 1.2 秒自动写盘（同时生成本地历史快照）。
 13. **诊断范围**：括号配对检查 + C/C++ 启发式静态分析（空指针、内存泄漏、重复释放等）；不是完整编译器，可能存在误报/漏报。
 14. **联网下载**：语言包与网址插件下载依赖设备网络；若处于需要额外根证书的企业/沙箱代理之后，需要代理信任应用内置根证书（或由系统信任对应 CA）才能下载成功。
+
+---
+
+## 九、v4.1.0 内置 AI 工作区助手构建记录（本轮）
+
+- 移除 `OperitLauncher` / `OperitInstallReceiver`、Manifest 中对应 receiver、`assets/operit/Operit-AI-v1.12.2.apk`（约 386 MB）与 `scripts/fetch-operit.sh`；`app/build.gradle` 不再对 `apk` 资产免压缩。
+- 恢复并修复自研 `com.vscodemobile.ai` 模块（`AiConfig` / `AiMessage` / `AiChatClient` / `AiWorkspace` / `AiStudioView`），修复反编译/迁移代码中的语法与泛型编译错误。
+- `MainActivity` 重新接入标题栏 AI 图标、上下可拖动分屏容器、当前工作区与当前文件绑定、`FileChangeListener` 自动刷新编辑器与文件树、返回键收起、AI 设置与命令面板入口；欢迎页文案同步更新。
+- `./gradlew compileReleaseJavaWithJavac --offline` 通过；`./gradlew assembleRelease --offline` 通过，产物 `app/build/outputs/apk/release/app-release.apk` 约 3.7 MB。
+- 说明：本轮构建未启动模拟器做界面回归；AI 端到端流程依赖使用者配置的 OpenAI 兼容端点，上一版自研 AI 面板已在 Android 9 x86_64 模拟器用本地 mock SSE 验证过 `read_file → replace_in_file → diff → 编辑器刷新 → 撤销` 主链路，本轮恢复后逻辑同源，界面接入部分以待真机/模拟器回归为准。
+

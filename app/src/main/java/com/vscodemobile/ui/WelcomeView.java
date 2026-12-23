@@ -80,7 +80,7 @@ public class WelcomeView extends ScrollView {
         content.addView(title, tlp);
 
         TextView sub = new TextView(c);
-        sub.setText("桌面级移动开发环境 · 内置编译器 · APK 逆向工作室 · 内置 Operit AI 原版");
+        sub.setText("桌面级移动开发环境 · 内置编译器 · APK 逆向工作室 · 内置 AI 工作区助手");
         sub.setTextColor(Theme.FG_DIM);
         sub.setTextSize(11);
         sub.setGravity(Gravity.CENTER);
@@ -114,7 +114,7 @@ public class WelcomeView extends ScrollView {
                 () -> fire(l -> l.onOpenCompiler())));
         content.addView(walkCard("APK 逆向工作室", "反编译 · Manifest 回编 · 资源表 · 逆向雷达 · 条目编辑 · 双包对比 · 重打包签名",
                 () -> fire(l -> l.onOpenReverseStudio())));
-        content.addView(walkCard("Operit AI（内置官方原版）", "安装包内置 Operit 官方原版 APK，首次点击释放安装，完成后自动系统分屏打开原版界面，UI 与功能零改动",
+        content.addView(walkCard("内置 AI 工作区助手", "点击标题栏 AI 图标展开上下分屏，AI 直接读写当前工作区并实时显示 diff，可一键撤销",
                 () -> fire(l -> l.onOpenAiStudio())));
 
         TextView hint = new TextView(c);

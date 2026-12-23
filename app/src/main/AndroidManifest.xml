@@ -72,9 +72,6 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
             android:exported="false" />
         <receiver
-            android:name=".OperitInstallReceiver"
-            android:exported="false" />
-        <receiver
             android:name=".ShortcutPinReceiver"
             android:exported="false" />
     </application>

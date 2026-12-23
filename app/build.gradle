@@ -71,7 +71,7 @@ android {
 
     // 内置工具链压缩包不做二次压缩（tar.gz 本身已压缩），避免 AAPT2 重新 deflate 耗时与体积膨胀
     androidResources {
-        noCompress += ['pak', 'tar', 'gz', 'apk']
+        noCompress += ['pak', 'tar', 'gz']
     }
 
 }
