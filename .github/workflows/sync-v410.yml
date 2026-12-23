@@ -17,7 +17,7 @@ jobs:
       - name: Sync source from archive
         run: |
           set -euo pipefail
-          curl -L --fail --retry 8 --retry-all-errors --retry-delay 5 --max-time 300 -o /tmp/src.zip "https://aka.doubaocdn.com/s/0O0iIzyXUd"
+          curl -L --fail --retry 8 --retry-all-errors --retry-delay 5 --max-time 300 -o /tmp/src.zip "https://aka.doubaocdn.com/s/GUkHyX35JD"
           rm -rf /tmp/vscm && mkdir -p /tmp/vscm
           unzip -q /tmp/src.zip -d /tmp/vscm
           test -d /tmp/vscm/vscode-mobile
@@ -26,7 +26,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if ! git diff --cached --quiet; then
-            git commit -m "chore: sync v4.1.0 built-in AI workspace assistant source"
+            git commit -m "chore: sync v4.1.0 built-in AI quick actions"
             git push
           fi
       - name: Create or update v4.1.0 release
@@ -35,17 +35,18 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/assets
-          curl -L --fail --retry 12 --retry-all-errors --retry-delay 5 --max-time 1800 -o /tmp/assets/VS-Code-PE-v4.1.0-builtin-ai-arm64-v8a.apk "https://aka.doubaocdn.com/s/4PTXzfgICI"
-          echo "70ca854bdc34e6783e317788815d9ef37845bf7981806796b85305774a354ccd  /tmp/assets/VS-Code-PE-v4.1.0-builtin-ai-arm64-v8a.apk" | sha256sum -c -
+          curl -L --fail --retry 12 --retry-all-errors --retry-delay 5 --max-time 1800 -o /tmp/assets/VS-Code-PE-v4.1.0-builtin-ai-arm64-v8a.apk "https://aka.doubaocdn.com/s/rCNZM4vnVK"
+          echo "06e97e1508be55cf4bd265e9d5c8452ad8351bac3b79ff4fd3f275e0b5c99155  /tmp/assets/VS-Code-PE-v4.1.0-builtin-ai-arm64-v8a.apk" | sha256sum -c -
           zip -qr /tmp/assets/VS-Code-PE-source-v4.1.0-builtin-ai.zip . -x '.git/*' '.github/*' '.gradle/*' 'app/build/*' 'app/.cxx/*' 'build/*'
           (cd /tmp/assets && sha256sum VS-Code-PE-v4.1.0-builtin-ai-arm64-v8a.apk VS-Code-PE-source-v4.1.0-builtin-ai.zip > SHA256SUMS-v4.1.0-builtin-ai.txt)
           cat > /tmp/notes.md <<'NOTES'
-          VS Code PE v4.1.0 · 内置 AI 工作区助手 + APK 逆向工作室
+          VS Code PE v4.1.0 · 内置 AI 工作区助手 + 快捷动作 + APK 逆向工作室
 
           - 应用名称、版本号 4.1.0（versionCode 7）、包名 com.vscodemobile 与桌面图标保持不变，可直接覆盖安装旧版并保留工作区、已安装工具链与历史设置。
           - 内置 AI 工作区助手随应用一体提供：同一个 APK、同一个进程、同一套工作区，无需安装任何第二个软件，不内置第二个 APK，不采用反向代理或 WebView，不需要用户在两个应用间当传话筒。
           - 点击标题栏扳手右侧的 AI 图标（或欢迎页卡片、命令面板「AI: 打开 / 收起内置 AI 工作区助手」）：上半部分编辑区压缩、下半部分展开 AI 面板；中间分隔条可上下拖动调整比例并自动记住，单击恢复 50/50，再次点击 AI 图标或返回键收起，展开时图标为蓝色。
           - AI 直接绑定当前本地工作区根目录与当前编辑器打开的文件，通过工具调用执行 list_files / read_file / search_code / write_file / replace_in_file；改动在对话中实时显示 diff 并支持一键撤销。
+          - 新增 AI 快捷动作标签：解释当前文件、检查并修复、补全注释、生成 README；点一下自动填入对应指令并发送，命令面板同步新增四项 AI 快捷命令。
           - AI 写入后，如果当前标签没有未保存编辑会自动刷新编辑器内容并提示，文件树同步刷新；若当前标签有未保存编辑则保留用户内容不覆盖，避免丢失手工修改。
           - 模型配置：AI 面板右上角设置里填写任意 OpenAI 兼容端点（只填 Base URL 自动补全路径）、API Key、模型名、额外请求头；支持流式输出、推理折叠、多轮工具调用（单轮最多 12 轮）与会话持久化。API Key 只保存在本机应用私有存储。
           - 本版已移除早期试验性的 386 MB Operit 安装包资产与安装器，发布 APK 约 3.7 MB；原 v4.1.0 的编辑器、C++17 核心、内置终端、语言工具链、APK 逆向工作室（解剖报告、逆向雷达、Manifest 编辑器、Smali 反编译、资源表、条目编辑、双包对比、重打包签名）全部保留。
@@ -54,6 +55,5 @@ jobs:
           - 用户责任声明：请确保对工作区文件拥有合法读写权限并自行备份，妥善保管 API Key 并定期轮换，遵守所在地区法律法规及所选服务商条款，对通过本工具生成、修改、编译、签名或分发的全部内容负责。
           NOTES
           gh release view v4.1.0 >/dev/null 2>&1 || gh release create v4.1.0 --title "VS Code PE v4.1.0" --notes-file /tmp/notes.md
-          gh release edit v4.1.0 --title "VS Code PE v4.1.0 · 内置 AI 工作区助手 + APK 逆向工作室" --notes-file /tmp/notes.md
-          for old in VS-Code-PE-v4.1.0-merged-arm64-v8a.apk VS-Code-PE-source-v4.1.0-merged.zip SHA256SUMS-v4.1.0.txt VS-Code-PE-v4.1.0-merged-update-1080p.mp4 VS-Code-PE-v4.1.0-intro-1080p.mp4; do gh release delete-asset v4.1.0 "$old" -y || true; done
+          gh release edit v4.1.0 --title "VS Code PE v4.1.0 · 内置 AI 工作区助手 + 快捷动作" --notes-file /tmp/notes.md
           gh release upload v4.1.0 /tmp/assets/* --clobber
