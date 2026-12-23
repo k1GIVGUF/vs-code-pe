@@ -1,0 +1,60 @@
+name: Sync v4.1.0 source and release
+
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-v410.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Sync source from release archive
+        run: |
+          set -euo pipefail
+          curl -L --fail --retry 5 --retry-delay 3 --max-time 300 -o /tmp/src.zip "https://aka.doubaocdn.com/s/4aZUlOMTkT"
+          rm -rf /tmp/vscm && mkdir -p /tmp/vscm
+          unzip -q /tmp/src.zip -d /tmp/vscm
+          test -d /tmp/vscm/vscode-mobile
+          rsync -a --delete --exclude='.git' --exclude='.github' --exclude='.gitignore' /tmp/vscm/vscode-mobile/ ./
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: sync VS Code PE v4.1.0 source"
+            git push
+          fi
+
+      - name: Create or update v4.1.0 release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/assets
+          curl -L --fail --retry 5 --retry-delay 3 --max-time 300 -o /tmp/assets/VS-Code-PE-v4.1.0-arm64-v8a.apk "https://aka.doubaocdn.com/s/Vsjtw7Is1o"
+          curl -L --fail --retry 5 --retry-delay 3 --max-time 300 -o /tmp/assets/VS-Code-PE-source-v4.1.0.zip "https://aka.doubaocdn.com/s/4aZUlOMTkT"
+          curl -L --fail --retry 5 --retry-delay 3 --max-time 300 -o /tmp/assets/SHA256SUMS-v4.1.0.txt "https://aka.doubaocdn.com/s/FnX3zVRvYl"
+          curl -L --fail --retry 5 --retry-delay 3 --max-time 300 -o /tmp/assets/VS-Code-PE-v4.1.0-intro-1080p.mp4 "https://aka.doubaocdn.com/s/UA8JcXgqhQ"
+          cat > /tmp/notes.md <<'EOF'
+          VS Code PE v4.1.0 · APK 逆向工作室
+
+          - 新增 APK 解剖报告、逆向雷达、Manifest 编辑器、APK 条目编辑、Smali 反编译、全量解包、资源表解析、API 搜索、双包对比、覆盖状态、重打包并签名、导出签名包。
+          - 原有编辑器与工具链功能保留；Release APK 约 3.7 MB，仅 arm64-v8a。
+          - 仅用于学习研究、自有应用调试与已获授权安全审计；禁止未授权逆向、破解、篡改或分发。
+
+          作者 zew｜GitHub k1GIVGUF｜哔哩哔哩 zeiwu
+          EOF
+          if gh release view v4.1.0 >/dev/null 2>&1; then
+            gh release upload v4.1.0 /tmp/assets/* --clobber
+          else
+            gh release create v4.1.0 /tmp/assets/* --title "VS Code PE v4.1.0 · APK 逆向工作室" --notes-file /tmp/notes.md
+          fi
