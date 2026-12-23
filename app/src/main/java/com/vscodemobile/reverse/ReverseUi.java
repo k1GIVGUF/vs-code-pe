@@ -124,6 +124,16 @@ public final class ReverseUi {
         return bar;
     }
 
+    public static View gap(Context c, int widthDp) {
+        View v = new View(c);
+        v.setLayoutParams(new LinearLayout.LayoutParams(Theme.dp(c, widthDp), 1));
+        return v;
+    }
+
+    public static GradientDrawable chipBg(Context c, int color, int stroke) {
+        return round(c, color, stroke);
+    }
+
     public static View spacer(Context c, int heightDp) {
         View v = new View(c);
         v.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Theme.dp(c, heightDp)));

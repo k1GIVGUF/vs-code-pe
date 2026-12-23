@@ -42,6 +42,10 @@ public class WelcomeView extends ScrollView {
 
         default void onOpenReverseStudio() {
         }
+
+        default void onOpenAiStudio() {
+        }
+
     }
 
     private Listener listener;
@@ -110,6 +114,8 @@ public class WelcomeView extends ScrollView {
                 () -> fire(l -> l.onOpenCompiler())));
         content.addView(walkCard("APK 逆向工作室", "反编译 · Manifest 回编 · 资源表 · 逆向雷达 · 条目编辑 · 双包对比 · 重打包签名",
                 () -> fire(l -> l.onOpenReverseStudio())));
+        content.addView(walkCard("AI 协同（编辑器内分屏）", "标题栏 AI 图标展开 / 收起 · 读写当前工作区 · 实时 diff · 一键撤销 · 兼容 OpenAI 协议端点",
+                () -> fire(l -> l.onOpenAiStudio())));
 
         TextView hint = new TextView(c);
         hint.setText("点击编辑区定位光标 · 长按文件可编译或创建桌面快捷方式 · 点击行号旁标记折叠代码 · 拖动右侧缩略图快速滚动");

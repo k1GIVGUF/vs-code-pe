@@ -1659,13 +1659,25 @@ public class CodeEditorView extends View {
     }
 
     public void applyExternalContent(String content) {
+        applyExternalContent(content, true);
+    }
+
+    /**
+     * 用磁盘上的最新内容刷新编辑器（AI 协同修改文件后调用）。
+     * 与 applyExternalContent 的区别：不会把标签页标记为未保存。
+     */
+    public void applyDiskContent(String content) {
+        applyExternalContent(content, false);
+    }
+
+    private void applyExternalContent(String content, boolean markDirty) {
         if (content == null) return;
         pushUndo();
         text = content;
         cursor = selStart = selEnd = 0;
         scrollX = scrollY = 0;
         composing = false;
-        dirty = true;
+        dirty = markDirty;
         reindex();
         flushHeavy();
         clampScroll();
