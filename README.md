@@ -33,13 +33,34 @@
 - **架构：仅 64 位 `arm64-v8a`**
 - **安装包：约 11 MB APK**（Release 构建，仅 arm64-v8a，Debug 签名可直接安装；含内置 AI 工作区助手、APK 反编译管理器、内置 JetBrains Mono 与思源黑体字体、离线工具链下载入口）
 - **离线工具链：约 1.0 GB 压缩包（解压后约 2.9 GB），首次使用按需一次性下载（4 线程分段加速 + 断点续传）**
-- **版本：v4.6.1**（versionCode 13）
+- **版本：v4.7.0**（versionCode 14）
 
 > 说明：这是"复刻"而不是微软 VS Code 的移植——不含 Electron / Monaco / 扩展市场 / LSP / DAP。它把 VS Code Dark+ 的界面、布局与最常用的编辑能力，用 Java + C++ 在手机上重新实现，并在 v2.0 内置了可离线运行的真实语言编译器与常用开发工具链（Clang / OpenJDK / Kotlin / Python / Node.js / Go / Rust / Ruby / PHP / Lua / SQLite / Git 等）。
 
 ---
 
-## 最新版本（v4.6.1 · 恢复语法高亮默认开启 + 首字母补全联想 + 圆角补全浮窗）
+## 最新版本（v4.7.0 · 一键智能编译 APK + V1/V2 双签名 + 全文搜索/批量替换 + Manifest 快捷修改增强）
+
+> 包名 `com.vscodemobile`，versionCode 14，versionName 4.7.0，签名与旧版一致，可直接覆盖安装旧版并保留工作区与已安装工具链。安装包约 11.5 MB。
+
+### 本次新增
+- **一键智能编译 APK**：点击「智能编译 APK」后自动识别 APK 原条目与全部覆盖条目的语言/文件类型，并按类型路由到内置编译器或校验器：
+  - XML / AndroidManifest.xml 文本 → 编译为二进制 AXML（BinaryXml.encode），二进制 AXML → BinaryXml.decode 结构校验；
+  - JSON → org.json 解析校验并格式化写回；
+  - Smali → 语法检查（`.class` / `.method` 与指令助记符校验，统计类/方法/指令数）；
+  - DEX → 魔数 + DexFile 结构校验；
+  - resources.arsc → ResourceTable 解析校验；
+  - `.so` → ELF 头 / 位数 / 架构（AArch64）校验；
+  - 文本与源码（Java/Kotlin/C/C++/Python/JS/TS/Shell 等）→ 严格 UTF-8 校验后直通；
+  - 图片 / 字体 / 媒体等其余二进制条目按原样直通。
+  - 输出按语言分类的统计表（类型 | 总数 | 覆盖 | 编译/校验 | 编译器/处理器），含覆盖条目逐项明细，完成后合并条目、重打包并签名。
+- **V1 + V2 双签名**：新增纯 Java 的 APK Signature Scheme v2 签名块生成（`ApkSignerV2`），先 JAR V1 签名，再计算三节分块 CHUNKED_SHA256 摘要并用项目 RSA 密钥做 SHA256withRSA 签名，写入 APK Signing Block（0x7109871a），重建 ZIP 中央目录与 EOCD；`apksigner verify` 验证 v1 + v2 均通过，未做 v3 签名。
+- **跨条目全文搜索**：反编译管理器新增「全文搜索」，一次扫描 APK 内全部可读文本条目（跳过 DEX / AXML / ELF / 图片字体媒体 / ZIP / 二进制与超大条目），输出 `条目:行号: 片段`，最多显示 300 条匹配。
+- **跨条目批量替换**：新增「批量替换」，支持忽略大小写，按字面量匹配并写入对应覆盖条目，逐项报告替换次数，执行「智能编译 APK」后生效。
+- **Manifest 快捷修改增强**：从 5 项扩展到 8 项，新增「设置应用名（android:label 字面量）」「设置版本名（android:versionName，无则自动插入）」「添加权限（uses-permission，校验合法并去重）」。
+- 保留 v4.6.1 的默认语法高亮、当前行高亮与首字母补全（输入 `c` 即列出 `cout / cin / class ...` 并可直接点选）。
+
+## 往期版本（v4.6.1 · 恢复语法高亮默认开启 + 首字母补全联想 + 圆角补全浮窗）
 
 > 包名 `com.vscodemobile`，versionCode 13，versionName 4.6.1，签名与旧版一致，可直接覆盖安装旧版并保留工作区与已安装工具链。安装包约 11.5 MB。
 
