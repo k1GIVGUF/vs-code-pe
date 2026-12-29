@@ -33,13 +33,36 @@
 - **架构：仅 64 位 `arm64-v8a`**
 - **安装包：约 11 MB APK**（Release 构建，仅 arm64-v8a，Debug 签名可直接安装；含内置 AI 工作区助手、APK 反编译管理器、内置 JetBrains Mono 与思源黑体字体、离线工具链下载入口）
 - **离线工具链：约 1.0 GB 压缩包（解压后约 2.9 GB），首次使用按需一次性下载（4 线程分段加速 + 断点续传）**
-- **版本：v4.3.0**（versionCode 9）
+- **版本：v4.5.0**（versionCode 11）
 
 > 说明：这是"复刻"而不是微软 VS Code 的移植——不含 Electron / Monaco / 扩展市场 / LSP / DAP。它把 VS Code Dark+ 的界面、布局与最常用的编辑能力，用 Java + C++ 在手机上重新实现，并在 v2.0 内置了可离线运行的真实语言编译器与常用开发工具链（Clang / OpenJDK / Kotlin / Python / Node.js / Go / Rust / Ruby / PHP / Lua / SQLite / Git 等）。
 
 ---
 
-## 最新版本（v4.3.0 · 圆角界面 + 编辑精调 + 反编译管理器增强）
+## 最新版本（v4.5.0 · 编译 APK + 语言文件图标）
+
+> 包名 `com.vscodemobile`，versionCode 11，versionName 4.5.0，签名与旧版一致，可直接覆盖安装旧版并保留工作区与已安装工具链。安装包约 11 MB。
+
+### 新增能力
+- 编译 APK：反编译管理器新增「编译 APK」按钮，一键执行「文本 XML 覆盖 → 编译为二进制 AXML → 合并条目 → 重打包 → V1 签名」，输出编译报告（已编译 XML 数、产物路径、大小、SHA-256）。
+- 文本 XML 自动编译：在「APK 条目编辑」或 XML 覆盖中保存以 `<` 开头的文本 XML 时，自动调用内置 BinaryXml 编译器生成二进制 AXML 写入覆盖，避免把纯文本 XML 直接塞进 APK 导致解析失败；「保存覆盖」提示会说明「已编译为二进制 AXML」。
+- 文件语言图标：资源管理器文件树、编辑器标签栏、侧栏文件列表统一按扩展名自动识别语言/类型，在文件名前显示圆角语言标识图标（JAVA / KT / PY / JS / TS / C / C++ / GO / RS / SMALI / XML / MAN / APK / DEX / ARSC / JSON / MD 等 70 余种，AndroidManifest.xml 单独标 MAN，未知类型显示 FILE）；图标按类型配色，亮色底自动改用深色字。
+
+## 往期版本（v4.4.0 · 反编译管理器硬功能增强）
+
+> 包名 `com.vscodemobile`，versionCode 10，versionName 4.4.0，签名与旧版一致，可直接覆盖安装旧版并保留工作区与已安装工具链。安装包约 11 MB。
+
+### 反编译管理器新增能力（8 项）
+- 条目删除：在「APK 条目编辑」页可把任意条目标记删除（记入项目 `deleted.txt`，禁止删除 AndroidManifest.xml / resources.arsc），重打包时从产物中移除；可随时「取消删除」恢复，原 APK 不变。
+- AXML 查看器：输入 APK 内任意二进制 XML 条目名（如 `res/layout/activity_main.xml`），解码为带属性 ID 注释的 XML 文本；非 AXML 条目自动降级为十六进制预览。
+- 资源查询：按 `0x7f…` 资源 ID 精确解析，或按名称 / 类型 / 值关键字过滤 `resources.arsc`（最多显示 800 条）。
+- Manifest 快捷修改：一键开启 `debuggable=true`、`versionCode +1`、`allowBackup=false`、`usesCleartextTraffic=true`，或移除全部 `uses-permission` / `uses-permission-sdk-23` 声明，应用后点击「保存覆盖」回编。
+- 签名证书设置：自定义证书 CN、O（组织）、有效期 1–50 年、密钥长度 2048 / 4096 位，保存后清除旧密钥并立即重新生成自签名证书并显示 Subject / 有效期 / 指纹。
+- 还原所有修改：一键清空条目覆盖、删除列表与 Manifest 二进制覆盖。
+- 类详情新增「Java 签名视图」：字段与方法按 Java 风格签名展示（访问修饰符、类型、参数列表、构造方法与静态初始化块）。
+- 报告页新增「另存为文件…」（SAF 保存 txt）与「分享文本」（系统分享面板），保留复制按钮。
+
+## 往期版本（v4.3.0 · 圆角界面 + 编辑精调 + 反编译管理器增强）
 
 > 包名 `com.vscodemobile`，versionCode 9，versionName 4.3.0，签名与旧版一致，可直接覆盖安装旧版并保留工作区与已安装工具链。安装包约 11 MB。
 
