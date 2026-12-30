@@ -133,3 +133,12 @@
 - 自动补全支持 1 个字母触发：输入首字母即列出候选，最多 40 项、弹窗一屏 12 项可滚动选择；补齐 C/C++/Java/Python/JS/TS/PHP/Go/Rust 常用标准库与内建名。
 - 补全弹窗圆角 10dp、内边距与滚动条优化。
 - 重构构建通过；未做真机实测。
+
+
+## v4.8.0 已完成（本条更新）
+- 语言环境中心 `LanguageEnvActivity` + `LanguageEnvManager`：12 种语言（Python / C/C++ / Java / Kotlin / Node.js / Go / Rust / Ruby / PHP / Lua / SQLite / Git）一键检测（单 proot 进程）、单语言一键配置、一键配置全部、自定义命令检测登记；写入并持久化 `~/.vscodepe_env.sh` 且挂到 guest `~/.bashrc`；未安装工具链时自动引导下载/解压并显示下载、校验、解压进度。
+- 应用内按钮插件 `AppPluginManager`：把本地文件做成插件（`plugin.json` + `entry/`），支持 `.vcp/.zip` 包导入（含清单或单文件）；主界面标题栏下方新增横向插件按钮条，每个插件一个圆角按钮；脚本走集成终端 + 内置工具链运行，HTML 走内置 WebView 弹窗预览；支持管理、运行、删除。
+- 桌面 VSIX 兼容层 `VsixManager` + assets `vsix_host.js` / `vscode_shim.js`：解析 package.json 并登记 contributes；命令注入命令面板与插件按钮条；带 main 的 Node 扩展在内置 Node.js 上通过 vscode 兼容 API 子集执行；支持 WorkspaceEdit 改文件、workspace.fs、getConfiguration、消息/输入框、状态栏、输出通道、globalState 持久化等；管理界面支持查看详情、运行命令、删除扩展。
+- 文档：README 与 UNFINISHED 已补 v4.8.0 章节。
+- 本轮验证：Gradle 离线构建通过（versionCode 15 / versionName 4.8.0）；APK 重新 zipalign + V1/V2/V3 签名，`apksigner verify --min-sdk-version 21` 通过；用 Node 实测 `vsix_host.js` + `vscode_shim.js`：带 main 的示例扩展成功执行命令、写文件、应用 WorkspaceEdit、读配置、写 globalState；无 main 的声明式扩展正确输出登记命令；资源 CSS/JS 已打包进 APK assets/vsix。
+- 未做 / 如实边界：未做真机界面实测（沙盒无可用 Android 真机/模拟器界面回归）；VSIX 兼容层不是完整 VS Code 扩展宿主——Webview 渲染、Language Server/调试适配器、TreeView 真实渲染、原生模块、键盘快捷键绑定、桌面主题与 TextMate 语法替换暂未实现；声明式扩展若没有 main 入口，命令只能登记不能执行真实逻辑；iOS/非 arm64 仍不支持。

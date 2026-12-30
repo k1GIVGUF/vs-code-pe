@@ -33,13 +33,35 @@
 - **架构：仅 64 位 `arm64-v8a`**
 - **安装包：约 11 MB APK**（Release 构建，仅 arm64-v8a，Debug 签名可直接安装；含内置 AI 工作区助手、APK 反编译管理器、内置 JetBrains Mono 与思源黑体字体、离线工具链下载入口）
 - **离线工具链：约 1.0 GB 压缩包（解压后约 2.9 GB），首次使用按需一次性下载（4 线程分段加速 + 断点续传）**
-- **版本：v4.7.0**（versionCode 14）
+- **版本：v4.8.0**（versionCode 15）
 
 > 说明：这是"复刻"而不是微软 VS Code 的移植——不含 Electron / Monaco / 扩展市场 / LSP / DAP。它把 VS Code Dark+ 的界面、布局与最常用的编辑能力，用 Java + C++ 在手机上重新实现，并在 v2.0 内置了可离线运行的真实语言编译器与常用开发工具链（Clang / OpenJDK / Kotlin / Python / Node.js / Go / Rust / Ruby / PHP / Lua / SQLite / Git 等）。
 
 ---
 
-## 最新版本（v4.7.0 · 一键智能编译 APK + V1/V2 双签名 + 全文搜索/批量替换 + Manifest 快捷修改增强）
+## 最新版本（v4.8.0 · 任意语言环境一键配置 + 程序转应用内按钮插件 + 桌面 VSIX 扩展兼容层）
+
+> 包名 `com.vscodemobile`，versionCode 15，versionName 4.8.0，签名与旧版一致，可直接覆盖安装旧版并保留工作区与已安装工具链。安装包约 12 MB。
+
+### 本次新增
+- **语言环境中心（一键配置任何语言）**：命令面板 / 主菜单「环境」→「一键配置语言环境（Python / C/C++ / Java 等）…」或「环境: 一键配置全部语言环境」。
+  - 内置 12 种语言环境：Python 3（含 pip / numpy / pandas / scipy / pillow）、C/C++（Clang / clang++ / CMake / Make / Ninja / lld）、Java（OpenJDK 21 + javac）、Kotlin 2.5、Node.js / TypeScript（node / npm / esbuild）、Go、Rust（rustc / cargo / rust-analyzer）、Ruby、PHP、Lua 5.4、SQLite 3、Git / Bash。
+  - 每个语言独立卡片显示状态与真实版本输出，支持单语言「一键配置 / 重新配置」、顶部「一键配置全部」、「重新检测」以及「自定义命令」检测登记其它命令（如 deno / dotnet / dart）。
+  - 一键配置会：检测离线工具链 → 未安装时引导下载（显示进度，支持断点续传）→ 写入统一环境脚本 `~/.vscodepe_env.sh` 并自动挂到 `~/.bashrc` → 用 `command -v` 校验命令存在并执行版本命令 → 记录配置完成标记。
+  - 首次使用自动引导下载约 1.0 GB 离线工具链，安装一次后全部语言完全离线可用。
+- **程序 → 应用内按钮插件**：把任意脚本 / 程序 / HTML 小工具直接做成应用内插件，插件在主界面标题栏下方显示为圆角按钮，点一下即可运行；也可管理、删除。
+  - 入口：「插件: 把当前文件做成应用内按钮插件…」「插件: 导入程序文件做成按钮插件…」「插件: 管理应用内按钮插件…」。
+  - 插件存放在 `files/app_plugins/<id>/`，包含 `plugin.json` 清单（name / desc / entry / type / lang）与 `entry/` 入口文件。
+  - 支持 Python / JS / TS / Shell / Java / Kotlin / C / C++ / Go / Rust / Ruby / PHP / Lua / SQL 等脚本或程序：运行时在集成终端调用内置工具链真实执行；HTML 工具则在内置 WebView 弹窗中直接打开（支持同目录相对资源）。
+  - 也支持导入 `.vcp` / `.zip` 插件包（含 `plugin.json` 或单个脚本/HTML 入口）。
+- **桌面 VS Code 扩展（.vsix）兼容层**：命令面板 / 主菜单「插件」→「插件: 导入 VSIX 扩展（电脑版 VS Code 插件）…」。
+  - 解包并读取 `extension/package.json`，登记 `contributes.commands`、`snippets`、`languages`、`grammars`、`themes`、`keybindings`、`activationEvents` 与 `main`。
+  - 扩展声明的命令自动注入命令面板（「插件」菜单）和主界面标题栏下方插件按钮条，点击后在集成终端用内置 Node.js 执行；还提供「插件: 管理 VSIX 扩展与命令…」查看扩展详情、逐条运行命令、删除扩展。
+  - 带 `main` 的 Node 扩展经内置 `vsix_host.js` + `vscode_shim.js` 运行，兼容层覆盖：`commands.registerCommand/executeCommand`、`window.showInformationMessage/Warning/ErrorMessage/QuickPick/InputBox`、`createStatusBarItem`、`createOutputChannel`、`showTextDocument`、`withProgress`、`createWebviewPanel`（安全降级桩）、`workspace.fs.readFile/writeFile/readDirectory/stat/...`、`workspace.getConfiguration`、`workspace.openTextDocument`、`workspace.applyEdit`（WorkspaceEdit 的 replace/insert/delete）、`workspaceFolders`、`Uri`、`Position/Range/Selection/Location/Diagnostic`、`EventEmitter/Disposable`、`ExtensionContext`（subscriptions / globalState / workspaceState / storagePath 等）、常用枚举常量；未知 API 返回安全降级桩避免直接崩溃。
+  - 声明式资源（snippets / languages / grammars / themes）已解包到扩展目录并登记数量，但编辑器暂不替换桌面主题与 TextMate 语法（见 `UNFINISHED.md` 的如实说明）；不保证所有桌面插件 100% 兼容，尤其是依赖 Webview 完整渲染、Language Server、原生模块的插件。
+- 保留 v4.7.0 的全部功能：智能编译 APK、V1+V2 双签名、全文搜索/批量替换、Manifest 快捷修改、默认语法高亮与首字母补全等。
+
+## 往期版本（v4.7.0 · 一键智能编译 APK + V1/V2 双签名 + 全文搜索/批量替换 + Manifest 快捷修改增强）
 
 > 包名 `com.vscodemobile`，versionCode 14，versionName 4.7.0，签名与旧版一致，可直接覆盖安装旧版并保留工作区与已安装工具链。安装包约 11.5 MB。
 
