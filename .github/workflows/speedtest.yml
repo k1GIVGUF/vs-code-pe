@@ -1,0 +1,11 @@
+name: speedtest temp host
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download 100MB part from temp.sh
+        run: |
+          curl -L --max-time 120 -o /tmp/p https://temp.sh/Rfjpn/part_00 -w 'http=%{http_code} size=%{size_download} speed=%{speed_download}\n'
+          ls -l /tmp/p
