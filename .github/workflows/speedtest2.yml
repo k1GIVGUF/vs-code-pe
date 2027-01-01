@@ -1,0 +1,11 @@
+name: speedtest temp real download
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Real download from temp.sh POST
+        run: |
+          curl -sS -X POST -L --max-time 25 -o /tmp/p https://temp.sh/Rfjpn/part_00 -w 'http=%{http_code} size=%{size_download} speed=%{speed_download}\n' || true
+          ls -l /tmp/p
