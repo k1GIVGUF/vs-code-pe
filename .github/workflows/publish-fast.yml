@@ -1,0 +1,68 @@
+name: Publish v5.0.2 and toolchain-v3 (fast relay)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Download all release files from temp relay
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/assets
+          cd /tmp/assets
+          curl -sS -X POST -L --fail --retry 5 --max-time 900 -o VS-Code-PE-v5.0.2-online-arm64-v8a.apk "https://temp.sh/mrLED/VS-Code-PE-v5.0.2-online-arm64-v8a.apk" &
+          curl -sS -X POST -L --fail --retry 5 --max-time 900 -o VS-Code-PE-v5.0.2-offline-arm64-v8a.apk "https://temp.sh/baQNq/VS-Code-PE-v5.0.2-offline-arm64-v8a.apk" &
+          curl -sS -X POST -L --fail --retry 5 --max-time 900 -o VS-Code-PE-source-v5.0.2.zip "https://temp.sh/pqHgf/VS-Code-PE-source-v5.0.2.zip" &
+          curl -sS -X POST -L --fail --retry 5 --max-time 900 -o VS-Code-PE-v5.0.2-SHA256SUMS.txt "https://temp.sh/xPyrC/VS-Code-PE-v5.0.2-SHA256SUMS.txt" &
+          curl -sS -X POST -L --fail --retry 5 --max-time 900 -o toolchain.pak "https://temp.sh/tcCsq/toolchain.tar.gz" &
+          wait
+          ls -l /tmp/assets
+
+      - name: Verify checksums
+        run: |
+          set -euo pipefail
+          cd /tmp/assets
+          echo "79d0470aeda4f9022ca9b4b8483925d3724aafb20fc28937a4349231bb634a98  VS-Code-PE-v5.0.2-online-arm64-v8a.apk" | sha256sum -c -
+          echo "76d694a67eecc5309e94c3a26c297ff7c8874420ace2af8840d446e8251ff66f  VS-Code-PE-v5.0.2-offline-arm64-v8a.apk" | sha256sum -c -
+          echo "9145a492dfdc8ababb5585745e0bf4824dcdb6a04beb2ad28954b6671dfa2af4  VS-Code-PE-source-v5.0.2.zip" | sha256sum -c -
+          echo "160a6ba20be534d804b2411db42b7500fad0c2fcd664aa7410c3bc0f28fe8076  toolchain.pak" | sha256sum -c -
+          sha256sum VS-Code-PE-v5.0.2-online-arm64-v8a.apk VS-Code-PE-v5.0.2-offline-arm64-v8a.apk VS-Code-PE-source-v5.0.2.zip > VS-Code-PE-v5.0.2-SHA256SUMS.txt
+          cat VS-Code-PE-v5.0.2-SHA256SUMS.txt
+
+      - name: Publish toolchain-v3 release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cd /tmp/assets
+          gh release view toolchain-v3 --repo k1GIVGUF/vs-code-pe >/dev/null 2>&1 || \
+            gh release create toolchain-v3 --repo k1GIVGUF/vs-code-pe --title "Toolchain v3（离线工具链 1.0 GB）" --notes "VS Code PE 离线工具链压缩包（gzip tar，1,049,165,189 字节）。在线版会自动从该 Release 资产及多个加速镜像下载；完整离线版已直接内置。" --latest=false
+          gh release upload toolchain-v3 toolchain.pak --repo k1GIVGUF/vs-code-pe --clobber
+          gh release view toolchain-v3 --repo k1GIVGUF/vs-code-pe --json assets --jq '.assets[] | [.name, .size, .url] | @tsv'
+
+      - name: Publish v5.0.2 release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cd /tmp/assets
+          cat > notes.md <<'NOTES'
+          VS Code PE v5.0.2（arm64-v8a，versionCode 21）
+
+          - 在线版：约 3.8 MB，只保留编辑器和 AI 本体，工具链首次按需下载；内置 5 条下载源，单条失效自动切换。
+          - 完整离线版：约 1005 MB，内置约 1.0 GB 工具链，首次启动本地流式解压，不联网也能用。
+          - 修复下载探测 HEAD 403/400 未回退、Range 分片长度被当成总大小导致清空缓存的 Bug。
+          - 仓库只保留源码与文档；APK / 工具链 / 校验值请在本 Release 下载。
+
+          校验：下载 SHA256SUMS 后执行 sha256sum -c VS-Code-PE-v5.0.2-SHA256SUMS.txt
+          NOTES
+          gh release view v5.0.2 --repo k1GIVGUF/vs-code-pe >/dev/null 2>&1 || \
+            gh release create v5.0.2 --repo k1GIVGUF/vs-code-pe --title "VS Code PE v5.0.2（在线版 + 完整离线版）" --notes-file notes.md --latest
+          gh release upload v5.0.2 VS-Code-PE-v5.0.2-online-arm64-v8a.apk VS-Code-PE-v5.0.2-offline-arm64-v8a.apk VS-Code-PE-source-v5.0.2.zip VS-Code-PE-v5.0.2-SHA256SUMS.txt --repo k1GIVGUF/vs-code-pe --clobber
+          gh release view v5.0.2 --repo k1GIVGUF/vs-code-pe --json assets --jq '.assets[] | [.name, .size, .url] | @tsv'
