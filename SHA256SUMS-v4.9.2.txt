@@ -1,0 +1,3 @@
+8c5a38b94986d49767d84304bab04e26c8fdbf1e77f4a2445f5dc276a1330976  VS-Code-PE-v4.9.2-arm64-v8a.apk
+6ad3f4325b0a3fcb7cc60476c0b98e9575acb09d4577aed1c6b650fd0a10401a  VS-Code-PE-v4.9.2-armeabi-v7a.apk
+2064bdfe3fd22220519748e11dd9f5d88b47dafecde64558bf47966dca91ec49  VS-Code-PE-source-v4.9.2.zip
