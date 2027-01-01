@@ -5,3 +5,7 @@ app/build/
 local.properties
 *.iml
 .idea/
+*.apk
+*.aab
+*.idsig
+app/src/offline/assets/toolchain.pak

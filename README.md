@@ -31,13 +31,75 @@
 - **UI：Java**（纯 Android Framework，无第三方依赖，无 AndroidX）
 - **核心：C++17**（NDK / CMake，JNI 调用，负责词法分析、折叠范围、查找、大纲、补全、诊断、文件读写等）
 - **架构：64 位 `arm64-v8a` 与 32 位 `armeabi-v7a` 双 ABI 分别打包**
-- **安装包：约 11 MB APK**（Release 构建，v4.9.2 提供 64 位与 32 位两个安装包，Debug 签名可直接安装；含内置 AI 工作区助手、APK 反编译管理器、内置 JetBrains Mono 与思源黑体字体、离线工具链下载入口）
+- **双版本安装包（v5.0.2，arm64-v8a）**：在线版约 3.8 MB（工具链首次按需下载，内置 5 条下载源）；完整离线版约 1005 MB（内置约 1.0 GB 工具链，首次启动本地解压，离线可用）。均含内置 AI 工作区助手（Operit Agent 融合内核）、APK 反编译管理器、JetBrains Mono 与思源黑体字体
 - **离线工具链：约 1.0 GB 压缩包（解压后约 2.9 GB），首次使用按需一次性下载（4 线程分段加速 + 断点续传）**
-- **版本：v4.9.2**（versionCode 18）
+- **版本：v5.0.2**（versionCode 21，在线 / 完整离线双版本 + 5 条工具链下载源 + 探测修复）
 
 > 说明：这是"复刻"而不是微软 VS Code 的移植——不含 Electron / Monaco / 扩展市场 / LSP / DAP。它把 VS Code Dark+ 的界面、布局与最常用的编辑能力，用 Java + C++ 在手机上重新实现，并在 v2.0 内置了可离线运行的真实语言编译器与常用开发工具链（Clang / OpenJDK / Kotlin / Python / Node.js / Go / Rust / Ruby / PHP / Lua / SQLite / Git 等）。
 
 ---
+
+## 最新版本（v5.0.2 · 在线 / 完整离线双版本 + 5 条工具链下载源）
+
+> 包名 `com.vscodemobile`，versionCode 21，versionName 5.0.2，arm64-v8a，签名证书与 v4.9.2 一致，可直接覆盖安装旧版并保留工作区与设置。
+
+### 两个版本
+
+| 版本 | APK 大小 | 工具链 | 适合场景 |
+| --- | --- | --- | --- |
+| 在线版 | 约 3.8 MB | 首次使用联网下载约 1.0 GB，5 条内置源 + 自定义源，失败自动切换 | 手机空间紧张、能联网 |
+| 完整离线版 | 约 1005 MB | 已内置 `assets/toolchain.pak`，首次启动直接本地解压，不联网也能用 | 想要安装即用、离线环境（需约 2.9 GB 可用空间） |
+
+### 本次修复与新增
+
+- 修复 B 站评论区反馈的「工具链下载失败（已保存 0 MB）：HTTP 403」：旧 aka.doubaocdn 短链失效，默认源改为 GitHub Release `toolchain-v3`，并内置 GitHub 直链、ghproxy.net、gh-proxy.com、gh-proxy.org、ghproxy.cfd 共 5 条源，单条失效自动切换。
+- 修复下载探测对 HEAD 403/400 不回退、回退 Range GET 时把 206 分片的 1 字节长度误当文件总大小从而误清空下载缓存的问题；改为解析 `Content-Range` 总大小，并只接受 > 500 MB 的探测长度。
+- 新增 `offline` / `online` 两个 productFlavor；离线版通过 `hasBundledArchive()` 自动识别，跳过网络探测与下载，校验归档大小与 gzip 头后直接流式解压。
+- 首次启动、工具链弹窗、错误提示、关于页与更新日志全部按版本分流；修正关于页仍显示 5.0.0 / versionCode 19 与在线包体积描述不准确的问题。
+- 在线版设置中新增「清空恢复内置多源」，自定义源仍优先于内置源。
+- 详细记录见 [`v5.0.2-更新日志与公告.md`](v5.0.2-更新日志与公告.md)，代码评审结论见 [`REVIEW-v5.0.2.md`](REVIEW-v5.0.2.md)。
+
+## 最新版本（v5.0.1 · 工具链下载源修复）
+
+> 包名 `com.vscodemobile`，versionCode 20，versionName 5.0.1。修复 B 站用户集中反馈的「工具链下载失败 HTTP 403 / 已保存 0 MB」问题（旧 aka.doubaocdn.com 短链失效）：
+> - 默认下载源改为 GitHub Release 资产（`k1GIVGUF/vs-code-pe` Releases `toolchain-v3`）+ ghproxy 国内加速镜像，并保留「设置 → 离线工具链 → 工具链下载源」自定义地址；
+> - 下载前逐源健康检查（HEAD / Range 探测），全部不可用时直接输出逐源诊断（DNS / 超时 / TLS / HTTP 403 404 410 429 5xx）与三条解决办法；
+> - 新源文件大小与旧包不一致时自动清理旧缓存并按新大小分段；支持手动放置 `toolchain_download.pak` 后继续；
+> - 注意：作者需要把 `toolchain.pak` 上传到 GitHub Release `toolchain-v3`，否则默认源仍不可用（可用自定义地址替代）。签名问题同 v5.0.0 说明。
+
+## 最新版本（v5.0.0 · Operit Agent 内部融合版）
+
+> 包名 `com.vscodemobile`，versionCode 19，versionName 5.0.0。原有界面与功能全部保留，不重写 UI。
+>
+> 签名说明：本次构建环境未提供作者原签名 keystore（仓库内仅有 5597b2… 签名的旧 APK，无私钥）。按“禁止重新生成证书”的要求，未生成新证书，当前两个 APK 使用环境自带的 Android Debug 证书（SHA-256 `78a39c5c0c8c18031f79d960b50fddcbcec9820d7d205026ef564a7be10e1f72`）签名，因此**暂时不能直接覆盖安装 v4.9.2**。拿到作者原 keystore 后，用 `apksigner sign --ks <keystore> --ks-pass pass:<密码> --key-pass pass:<密码> --ks-key-alias <别名> --out <新.apk> <原.apk>` 重新签名即可（或把 keystore 放进工程后设置 signingConfig 重新构建）。
+
+### 本次新增：Operit AI 的 Agent 内核、工具系统、记忆、MCP、Skills、工作流
+
+- **Agent 内核**（`com.vscodemobile.agent`）：
+  - 同进程、同工作区的多步任务循环：理解任务 → 计划 → 调用工具 → 读取结果 → 发现错误并修正 → 继续 → 交付结果
+  - 流式输出、思考过程折叠、停止 / 重试上一轮、后台线程执行、步骤记录、Token 统计与预算上限（Agent 菜单可调）
+  - **工作模式**：Ask（只读问答）/ Plan（只出计划）/ Agent（自动规划并执行）/ Code（直接读写代码），AI 面板顶部「模式」按钮切换；支持自定义系统提示词
+  - 长对话自动摘要压缩（保留关键文件路径、决策与未完成事项）
+- **工具注册表与权限系统**：
+  - 每个工具独立 Allow / Ask / Deny，默认 Ask；执行命令、删除、覆盖、Git 提交等危险操作先弹窗展示完整命令 / 路径 / diff，支持本次允许、永久允许、拒绝
+  - 工具超时、取消（停止按钮）、异常包装；错误结果回传模型自行修正
+  - 内置 40+ 工具：文件读写/精确替换/删除/遍历/搜索/文件信息/TODO 扫描/工作区 ZIP 备份、终端（内置 proot 工具链）、编译运行、Git 状态/diff/提交/日志、web_search / web_fetch（真实联网 + 来源）、设备信息/电池/通知/剪贴板/分享/振动/打开应用、记忆读写检索、计划 update_plan、子智能体 spawn_agent、技能查询
+- **上下文管理**：`@file:路径`、`@folder:目录`、`@symbol:关键字`、`@web:URL`、`@current`（当前文件）与 `@相对路径` 自动展开；当前打开文件随提示词注入；图片附件（视觉模型）；会话列表/重命名/置顶/归档/搜索/分支/导出 Markdown/JSON/导入
+- **记忆系统**：会话 / 项目 / 用户三层记忆，支持查看、编辑、删除、导入导出、关键词检索（预留向量检索接口）、自动总结会话到项目记忆；自动加载 `.vscodepe/AGENT.md` 项目规则
+- **计划与检查点**：`update_plan` 实时任务清单；修改文件前自动创建检查点，一键回滚并通知编辑器刷新
+- **Skills**：SKILL.md（frontmatter: name/description/tools），目录 / zip / URL / 粘贴安装，启用 / 停用 / 删除，渐进式加载；内置 7 个技能（编码、调试、重构、测试、安全审计、APK 分析、项目初始化）
+- **MCP 客户端**：Streamable HTTP（含 SSE 响应）JSON-RPC 2.0：`initialize`、`tools/list`、`tools/call`、`resources/read`；MCP 管理页（添加/测试/刷新/启停/删除），MCP 工具自动进入工具注册表并遵守权限审批
+- **自定义工具包**：`.vcp`（shell / python / js，JSON Schema 参数）注册为 `pkg_<name>` 工具，支持模板变量 `{{param}}`，工具链未就绪时 Python/JS 回退内置运行时
+- **工作流**：JSON 编排（tool / llm / condition / loop / confirm 步骤、`{{变量}}` 插值），内置「工作区体检」「代码审查」示例，支持导入导出与一键运行
+- **多智能体**：Architect / Coder / Reviewer / Tester / Researcher 五种角色，`spawn_agent` 工具与 Agent 菜单直接派生
+- **多模型配置**：模型档案（OpenAI 兼容流式 / Anthropic / Gemini 非流式），Key 池轮换、失败重试、档案回退；摘要/记忆与视觉模型可单独指定；Ollama / LM Studio 填 OpenAI 兼容端点即可
+- **语音与多模态**：系统语音识别输入（RecognitionIntent）、TTS 朗读（长按 AI 回复或菜单）、图片选择作为视觉附件
+- 新增命令：AI / Agent 相关命令（切换模式、打开 Agent 管理、重试上一轮、新建会话）、更新日志（帮助 → 更新日志与公告 v5.0.0）
+- 融合方案、模块对应关系与许可证说明见 [`docs/OPERIT_FUSION.md`](docs/OPERIT_FUSION.md)
+
+### 未完成项
+
+见 [`UNFINISHED.md`](UNFINISHED.md) 的 v5.0.0 章节。
 
 ## 最新版本（v4.9.2 · 作者留言隐藏彩蛋 + Vim 退出彩蛋 + GitHub 发布）
 

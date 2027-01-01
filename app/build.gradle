@@ -13,13 +13,19 @@ android {
         // Android 10+ 禁止执行可写目录中的二进制，targetSdk 28 与 Termux 采用同一机制，
         // 使内置工具链（Clang / JDK / Python / Node / Go / Rust / Git / proot）可直接在私有目录运行。
         targetSdk 28
-        versionCode 7
-        versionName '4.1.0'
+        // v5.0.2：在线版（精简包 + 多源下载）/ 离线版（内置完整工具链）
+        versionCode 21
+        versionName '5.0.2'
 
         // 只产出 64 位 ARM 架构（arm64-v8a），核心引擎为 C++17。
         // 仅本地自动化测试时可用 -PtestAbi=1 额外编入 x86_64（不会用于发布包）。
         ndk {
-            if (project.findProperty('testAbi')) {
+            // 发布时用 -PtargetAbi=arm64-v8a 或 -PtargetAbi=armeabi-v7a 分别打包；
+            // -PtestAbi=1 仅供本地模拟器测试（附加 x86_64）
+            def targetAbi = project.findProperty('targetAbi')
+            if (targetAbi) {
+                abiFilters targetAbi.toString()
+            } else if (project.findProperty('testAbi')) {
                 abiFilters 'arm64-v8a', 'x86_64'
             } else {
                 abiFilters 'arm64-v8a'
@@ -29,6 +35,23 @@ android {
             cmake {
                 cppFlags '-std=c++17'
                 arguments '-DANDROID_STL=c++_static'
+            }
+        }
+    }
+
+    flavorDimensions 'edition'
+    productFlavors {
+        // 在线版：APK 只包含应用本体，首次使用工具链时联网下载（内置多条备用源）
+        online {
+            dimension 'edition'
+        }
+        // 离线版：APK 内置完整工具链压缩包，首次启动无需联网即可解压使用
+        offline {
+            dimension 'edition'
+            sourceSets {
+                offline {
+                    assets.srcDirs += ['src/offline/assets']
+                }
             }
         }
     }

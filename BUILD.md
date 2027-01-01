@@ -1,4 +1,7 @@
-# 构建与开发说明（VS Code PE v4.0.0）
+# 构建与开发说明（VS Code PE v5.0.2）
+
+> **v5.0.2 双版本构建**：`./gradlew assembleOnlineRelease -PtargetAbi=arm64-v8a` 产出在线版（不内置工具链）；`./gradlew assembleOfflineRelease -PtargetAbi=arm64-v8a` 产出完整离线版（需先把约 1.0 GB 的工具链归档放到 `app/src/offline/assets/toolchain.pak`，例如 `ln /path/to/toolchain.tar.gz app/src/offline/assets/toolchain.pak`）。源码仓库不包含该 1 GB 归档，`.gitignore` 已忽略它。
+
 
 本文档说明项目结构、环境要求、编译方法、内置工具链的打包机制，以及如何继续扩展功能。功能清单见 `README.md`，尚未完成/未验证的功能见 `UNFINISHED.md`。
 

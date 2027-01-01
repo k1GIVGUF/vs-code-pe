@@ -2236,6 +2236,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (aiView != null && aiView.handleActivityResult(requestCode, resultCode, data)) return;
         if (resultCode != RESULT_OK || data == null) return;
         Uri uri = data.getData();
         if (uri == null) return;
@@ -2553,12 +2554,18 @@ public class MainActivity extends Activity {
         cbSymbol.setChecked(prefs.symbolBar());
         box.addView(cbSymbol);
 
-        final TextView toolchainLink = tv("离线语言工具链（按需下载 / 自检 / 重新下载）…", 13, 0xFF4FC1FF);
+        final boolean bundledEdition = ToolchainManager.isOfflineEdition(this);
+        final TextView toolchainLink = tv(bundledEdition
+                ? "离线语言工具链（内置解压 / 自检 / 重新解压）…"
+                : "离线语言工具链（按需下载 / 自检 / 重新下载）…", 13, 0xFF4FC1FF);
         toolchainLink.setPadding(0, dp(12), 0, dp(4));
         toolchainLink.setOnClickListener(v -> showToolchainInfo());
         box.addView(toolchainLink);
 
-        final TextView sourceLink = tv("工具链下载源：" + (prefs.toolchainUrl().isEmpty() ? "内置 CDN（可自定义）" : prefs.toolchainUrl()) + "…", 12, 0xFF9CDCFE);
+        final TextView sourceLink = tv(bundledEdition
+                ? "完整离线版：安装包已内置工具链，无需联网下载"
+                : "工具链下载源：" + (prefs.toolchainUrl().isEmpty()
+                ? "内置多源（" + ToolchainManager.resolveUrls(this).length + " 条，可自定义）" : prefs.toolchainUrl()) + "…", 12, 0xFF9CDCFE);
         sourceLink.setPadding(0, dp(4), 0, dp(4));
         sourceLink.setOnClickListener(v -> showToolchainUrlDialog());
         box.addView(sourceLink);
@@ -2965,6 +2972,7 @@ public class MainActivity extends Activity {
         c.add(new CmdDef("终端: 显示调试控制台", "", () -> togglePanel(TerminalPanelView.TAB_DEBUG)));
 
         // ---- 帮助
+        c.add(new CmdDef("帮助: 更新日志与公告（v5.0.2）", "", this::showChangelog));
         c.add(new CmdDef("帮助: 键盘快捷键", "", this::showShortcutsHelp));
         c.add(new CmdDef("帮助: 设置", "", this::showSettings));
         c.add(new CmdDef("帮助: 插件与语言包管理", "", this::showPluginManagerDialog));
@@ -2986,6 +2994,22 @@ public class MainActivity extends Activity {
         c.add(new CmdDef("AI: 检查并修复当前文件", "", () -> runAiQuickAction("请阅读当前打开的文件，查找可能的 Bug、空指针、资源泄漏和边界问题；确认后直接用 replace_in_file 修复，并说明改了什么。")));
         c.add(new CmdDef("AI: 为当前文件补全注释", "", () -> runAiQuickAction("请阅读当前打开的文件，为关键的类、函数和复杂逻辑补充简洁的中文注释，只做必要修改，不要改变原有逻辑。")));
         c.add(new CmdDef("AI: 生成或更新项目 README", "", () -> runAiQuickAction("请先 list_files 了解当前工作区，然后生成或更新 README.md，说明项目用途、目录结构、运行方式和注意事项。")));
+        c.add(new CmdDef("Agent: 切换工作模式（Ask / Plan / Agent / Code）", "", () -> {
+            openAiSplit();
+            ui.post(() -> { if (aiView != null) aiView.openModePicker(); });
+        }));
+        c.add(new CmdDef("Agent: 打开 Agent 管理（记忆/权限/MCP/技能/模型档案/工作流）", "", () -> {
+            openAiSplit();
+            ui.post(() -> { if (aiView != null) aiView.openAgentMenu(); });
+        }));
+        c.add(new CmdDef("Agent: 重试上一轮", "", () -> {
+            openAiSplit();
+            ui.post(() -> { if (aiView != null) aiView.retryLastRound(); });
+        }));
+        c.add(new CmdDef("Agent: 新建会话", "", () -> {
+            openAiSplit();
+            ui.post(() -> { if (aiView != null) aiView.startNewSession(); });
+        }));
         return c;
     }
 
@@ -3726,14 +3750,38 @@ public class MainActivity extends Activity {
         if (ToolchainManager.isReady(this)) return;
         if (toolchainDialogShowing || toolchainFlowRunning || toolchainPromptShowing) return;
         toolchainPromptShowing = true;
+        final boolean bundled = ToolchainManager.isOfflineEdition(this);
+        if (bundled) {
+            new AlertDialog.Builder(this)
+                    .setTitle("解压内置离线工具链？")
+                    .setMessage("当前为完整离线版，安装包已内置全部工具链，无需联网下载。\n\n"
+                            + "• 首次解压后占用：约 2.9 GB（完成后可完全离线使用）\n"
+                            + "• 请至少预留 3 GB 可用存储空间\n\n"
+                            + "包含：Clang（C/C++）、OpenJDK 21、Kotlin、Gradle、Python 3 + pip/numpy/pandas/scipy/pillow、"
+                            + "Node.js + npm + esbuild、Go、Rust + rust-analyzer、Ruby、PHP、Lua 5.4、SQLite、Git、Bash、ripgrep、jq、CMake/Make/Ninja/proot 等。\n\n"
+                            + "点击「立即解压」后无需联网即可完成；也可以稍后在设置或欢迎页解压。")
+                    .setPositiveButton("立即解压", (d, w) -> {
+                        toolchainPromptShowing = false;
+                        startToolchainInstallFlow(false);
+                    })
+                    .setNegativeButton("稍后再说", (d, w) -> {
+                        toolchainPromptShowing = false;
+                        pendingScriptPath = null;
+                        toast("可稍后在“设置 → 离线语言工具链”中解压");
+                    })
+                    .setOnCancelListener(d -> toolchainPromptShowing = false)
+                    .setCancelable(true)
+                    .show();
+            return;
+        }
         long partial = ToolchainManager.partialDownloadBytes(this);
         String extra = partial > 0
                 ? "\n\n检测到上次已下载 " + (partial / 1024 / 1024) + " MB，点击下载将自动断点续传。"
                 : "";
         new AlertDialog.Builder(this)
                 .setTitle("下载离线语言工具链？")
-                .setMessage("当前为精简安装包（" + currentApkSizeHint() + "），未内置离线语言工具链，首次使用编译功能时需要联网下载一次。\n\n"
-                        + "• 下载大小：约 1.0 GB（gzip 压缩包，4 线程分段加速 + 断点续传）\n"
+                .setMessage("当前为在线版（" + currentApkSizeHint() + "），未内置离线语言工具链，首次使用编译功能时需要联网下载一次。\n\n"
+                        + "• 下载大小：约 1.0 GB（gzip 压缩包，4 线程分段加速 + 断点续传，内置多条备用源自动切换）\n"
                         + "• 解压后占用：约 2.9 GB（仅首次安装，完成后可完全离线使用）\n"
                         + "• 请至少预留 4 GB 可用存储空间\n\n"
                         + "包含：Clang（C/C++）、OpenJDK 21、Kotlin、Gradle、Python 3 + pip/numpy/pandas/scipy/pillow、"
@@ -3755,13 +3803,14 @@ public class MainActivity extends Activity {
     }
 
     private String currentApkSizeHint() {
-        return "约 4 MB";
+        return ToolchainManager.isOfflineEdition(this) ? "完整离线版" : "约 12 MB 在线版";
     }
 
     /** 启动一次性下载 + 解压流程（不可取消；reinstall=true 表示先清理旧前缀重新下载） */
     private void startToolchainInstallFlow(boolean reinstall) {
         if (ToolchainManager.isReady(this) && !reinstall) return;
         if (toolchainFlowRunning || toolchainDialogShowing) return;
+        final boolean bundled = ToolchainManager.isOfflineEdition(this);
         toolchainFlowRunning = true;
         toolchainDialogShowing = true;
         LinearLayout box = new LinearLayout(this);
@@ -3769,7 +3818,7 @@ public class MainActivity extends Activity {
         box.setPadding(dp(20), dp(16), dp(20), dp(8));
 
         TextView title = new TextView(this);
-        title.setText("安装离线语言工具链");
+        title.setText(bundled ? "解压内置离线工具链" : "安装离线语言工具链");
         title.setTextSize(15);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(0xFFE7E7E7);
@@ -3779,7 +3828,9 @@ public class MainActivity extends Activity {
         status.setTextSize(12.5f);
         status.setTextColor(0xFFCCCCCC);
         status.setPadding(0, dp(8), 0, dp(4));
-        status.setText("准备中…\nClang · OpenJDK · Kotlin · Python · Node.js · Go · Rust · Ruby · PHP · Lua · Git · SQLite");
+        status.setText(bundled
+                ? "正在准备解压安装包内的完整工具链…\nClang · OpenJDK · Kotlin · Python · Node.js · Go · Rust · Ruby · PHP · Lua · Git · SQLite"
+                : "准备中…\nClang · OpenJDK · Kotlin · Python · Node.js · Go · Rust · Ruby · PHP · Lua · Git · SQLite");
         box.addView(status);
 
         ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -3795,7 +3846,9 @@ public class MainActivity extends Activity {
         hint.setTextSize(10.5f);
         hint.setTextColor(0xFF8A8A8A);
         hint.setPadding(0, dp(8), 0, 0);
-        hint.setText("4 线程分段加速，支持断点续传与镜像切换；解压完成后自动删除 1 GB 压缩包。安装期间请保持应用在前台。");
+        hint.setText(bundled
+                ? "安装包已内置完整工具链，无需联网；首次解压约需 2.9 GB 空间，解压完成后可完全离线使用。安装期间请保持应用在前台。"
+                : "4 线程分段加速，支持断点续传与多条备用镜像自动切换；解压完成后自动删除 1 GB 压缩包。安装期间请保持应用在前台。");
         box.addView(hint);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
@@ -3828,19 +3881,23 @@ public class MainActivity extends Activity {
                         + "\n\n新用户只需完成这一次安装；中断后会自动续传。" + (detail == null || detail.isEmpty() ? "" : "\n" + detail));
             } else if ("verify".equals(phase)) {
                 bar.setIndeterminate(true);
-                title.setText("第 2 / 2 步 · 校验压缩包");
-                status.setText("压缩包下载完成（" + (current / 1048576) + " MB），校验通过，正在准备解压…");
+                title.setText(bundled ? "已校验内置工具链" : "第 2 / 2 步 · 校验压缩包");
+                status.setText(bundled
+                        ? "安装包内置工具链校验通过（约 " + (current / 1048576) + " MB），正在准备解压…"
+                        : "压缩包下载完成（" + (current / 1048576) + " MB），校验通过，正在准备解压…");
             } else {
                 // extract：按约 2.9 GB 估算百分比
                 long est = 2950L * 1024 * 1024;
                 int permille = (int) Math.max(0, Math.min(999, current * 1000L / est));
                 bar.setIndeterminate(false);
                 bar.setProgress(permille);
-                title.setText("第 2 / 2 步 · 正在解压离线工具链");
+                title.setText(bundled ? "正在解压内置离线工具链" : "第 2 / 2 步 · 正在解压离线工具链");
                 String tail = detail == null ? "" : detail;
                 if (tail.length() > 42) tail = "…" + tail.substring(tail.length() - 42);
                 status.setText("已解压 " + (current / 1048576) + " MB（约 " + (permille / 10) + "%）\n" + tail
-                        + "\n\n解压完成后将自动删除 1 GB 压缩包；期间请保持应用在前台（可锁屏）。");
+                        + (bundled
+                        ? "\n\n正在从安装包解压内置工具链，无需联网；期间请保持应用在前台（可锁屏）。"
+                        : "\n\n解压完成后将自动删除 1 GB 压缩包；期间请保持应用在前台（可锁屏）。"));
             }
         });
         ToolchainManager.Progress legacy = (bytes, path) -> {
@@ -3870,26 +3927,47 @@ public class MainActivity extends Activity {
 
     private void showToolchainError(String msg) {
         if (isFinishing() || isDestroyed()) return;
+        final boolean bundled = ToolchainManager.isOfflineEdition(this);
         new AlertDialog.Builder(this)
-                .setTitle("工具链安装未完成")
-                .setMessage(msg + "\n\n已下载的部分会保留，点击「继续下载」将自动断点续传，无需从头开始。\n请确认网络可用且设备剩余存储空间大于 4 GB。")
-                .setPositiveButton("继续下载", (d, w) -> startToolchainInstallFlow(false))
+                .setTitle(bundled ? "内置工具链解压未完成" : "工具链安装未完成")
+                .setMessage(msg + (bundled
+                        ? "\n\n点击「重试解压」将重新从安装包解压，无需联网。\n请确认设备剩余存储空间大于 3 GB。"
+                        : "\n\n已下载的部分会保留，点击「继续下载」将自动断点续传，无需从头开始。\n请确认网络可用且设备剩余存储空间大于 4 GB。"))
+                .setPositiveButton(bundled ? "重试解压" : "继续下载", (d, w) -> startToolchainInstallFlow(false))
                 .setNegativeButton("稍后再试", null)
                 .show();
     }
 
-    /** 设置 / 欢迎页入口：查看工具链状态、下载安装、编译器版本自检、重新下载。 */
+    /** 设置 / 欢迎页入口：查看工具链状态、下载或解压安装、编译器版本自检、重新安装。 */
     private void showToolchainInfo() {
+        final boolean bundled = ToolchainManager.isOfflineEdition(this);
         if (!ToolchainManager.isReady(this)) {
+            if (bundled) {
+                String msg = "当前为完整离线版，安装包已内置全部工具链，无需联网下载：\n\n"
+                        + "• 首次解压后占用：约 2.9 GB（完成后可完全离线使用）\n"
+                        + "• 请至少预留 3 GB 可用存储空间\n"
+                        + "• 解压失败可直接重试，不会清除工作区文件与设置\n\n"
+                        + "包含：Clang（C/C++）、OpenJDK 21、Kotlin、Gradle、Python 3 + pip/numpy/pandas/scipy/pillow、"
+                        + "Node.js + npm + esbuild、Go、Rust + rust-analyzer、Ruby、PHP、Lua 5.4、SQLite 3、Git、ripgrep、jq、cmake、make、ninja、binutils、pkg-config、proot 等。";
+                new AlertDialog.Builder(this)
+                        .setTitle("解压内置离线工具链")
+                        .setMessage(msg)
+                        .setPositiveButton("解压并安装", (d, w) -> startToolchainInstallFlow(false))
+                        .setNegativeButton("关闭", null)
+                        .show();
+                return;
+            }
             long partial = ToolchainManager.partialDownloadBytes(this);
-            String msg = "当前为精简安装包，离线工具链按需下载：\n\n"
+            String[] urls = ToolchainManager.resolveUrls(this);
+            String msg = "当前为在线版（" + currentApkSizeHint() + "），离线工具链按需下载：\n\n"
                     + "• 下载约 1.0 GB（4 线程分段加速 + 断点续传），解压约 2.9 GB\n"
                     + "• 解压完成后删除压缩包，之后可完全离线编译\n"
+                    + "• 内置 " + urls.length + " 条下载源，单条失效会自动切换下一条\n"
                     + (partial > 0 ? "• 已缓存部分下载：" + (partial / 1048576) + " MB，点击可继续\n\n" : "\n")
                     + "包含：Clang（C/C++）、OpenJDK 21、Kotlin、Gradle、Python 3 + pip/numpy/pandas/scipy/pillow、"
                     + "Node.js + npm + esbuild、Go、Rust + rust-analyzer、Ruby、PHP、Lua 5.4 + lua-language-server、"
                     + "SQLite 3、Git、ripgrep、jq、cmake、make、ninja、binutils、pkg-config、proot 等。\n\n"
-                    + "当前下载源：" + (prefs.toolchainUrl().isEmpty() ? ToolchainManager.URL_PRIMARY + "（内置）" : prefs.toolchainUrl());
+                    + "当前优先源：" + (prefs.toolchainUrl().isEmpty() ? ToolchainManager.URL_PRIMARY + "（内置）" : prefs.toolchainUrl());
             new AlertDialog.Builder(this)
                     .setTitle("下载离线语言工具链")
                     .setMessage(msg)
@@ -3905,8 +3983,8 @@ public class MainActivity extends Activity {
             final String report = "工具链目录：\n" + ToolchainManager.prefixDir(this).getAbsolutePath()
                     + "\n\n" + (r.output == null || r.output.trim().isEmpty()
                     ? ("（无输出，退出码 " + r.code + "）") : r.output.trim())
-                    + "\n\n说明：以上命令全部来自按需下载并解压到应用私有目录的离线工具链（arm64-v8a），"
-                    + "通过 proot 映射 /data/data/com.termux/files/usr 前缀运行。";
+                    + "\n\n说明：以上命令全部来自" + (bundled ? "安装包内置" : "按需下载并")
+                    + "解压到应用私有目录的离线工具链（arm64-v8a），通过 proot 映射 /data/data/com.termux/files/usr 前缀运行。";
             runOnUiThread(() -> {
                 TextView tv = new TextView(this);
                 tv.setTextSize(11.5f);
@@ -3921,7 +3999,7 @@ public class MainActivity extends Activity {
                         .setTitle("离线工具链自检")
                         .setView(sv)
                         .setPositiveButton("关闭", null)
-                        .setNeutralButton("重新下载", (d, w) -> confirmReinstallToolchain())
+                        .setNeutralButton(bundled ? "重新解压" : "重新下载", (d, w) -> confirmReinstallToolchain())
                         .setNegativeButton("打开终端", (d, w) -> openTerminal())
                         .create();
                 dlg.show();
@@ -3935,26 +4013,39 @@ public class MainActivity extends Activity {
     }
 
     private void showToolchainUrlDialog() {
-        final EditText input = dialogEdit("下载源 URL（留空恢复内置）", prefs.toolchainUrl());
+        if (ToolchainManager.isOfflineEdition(this)) {
+            toast("完整离线版已内置工具链，无需设置在线下载源");
+            return;
+        }
+        final EditText input = dialogEdit("下载源 URL（留空恢复内置多源）", prefs.toolchainUrl());
         input.setSingleLine(true);
         new AlertDialog.Builder(this)
                 .setTitle("自定义工具链下载源")
-                .setMessage("默认使用内置 CDN 镜像：" + ToolchainManager.URL_PRIMARY + "\n\n如果下载速度慢，可填写自己的镜像/GitHub Release 直链（须为相同的 gzip tar 包，支持 Range 更佳）。")
+                .setMessage("默认内置 " + ToolchainManager.resolveUrls(this).length + " 条下载源（GitHub Release 直链 + 多个独立加速镜像），任意一条失效会自动切换，无需手动干预。\n\n"
+                        + "当前主源：" + ToolchainManager.URL_PRIMARY + "\n\n"
+                        + "如果下载速度慢，也可填写自己的镜像/直链（须为相同的 gzip tar 包，支持 Range 更佳）。")
                 .setView(padView(input))
                 .setPositiveButton("保存", (d, w) -> {
                     prefs.setToolchainUrl(input.getText().toString().trim());
                     toast("已保存下载源");
                 })
                 .setNegativeButton("取消", null)
+                .setNeutralButton("清空恢复内置", (d, w) -> {
+                    prefs.setToolchainUrl("");
+                    toast("已恢复内置多源下载");
+                })
                 .show();
     }
 
     private void confirmReinstallToolchain() {
         if (toolchainFlowRunning || toolchainDialogShowing) return;
+        final boolean bundled = ToolchainManager.isOfflineEdition(this);
         new AlertDialog.Builder(this)
-                .setTitle("重新下载并安装工具链？")
-                .setMessage("将删除已解压的编译器与包（约 2.9 GB）并清除旧的下载缓存，然后重新联网下载约 1.0 GB 压缩包（4 线程加速/断点续传）后一次性解压。\n\n不会删除你的工作区文件、设置、插件与脚本 API 配置。")
-                .setPositiveButton("重新下载", (d, w) -> startToolchainInstallFlow(true))
+                .setTitle(bundled ? "重新解压内置工具链？" : "重新下载并安装工具链？")
+                .setMessage(bundled
+                        ? "将删除已解压的编译器与包（约 2.9 GB），然后重新从安装包解压内置工具链（无需联网）。\n\n不会删除你的工作区文件、设置、插件与脚本 API 配置。"
+                        : "将删除已解压的编译器与包（约 2.9 GB）并清除旧的下载缓存，然后从内置多条下载源重新获取约 1.0 GB 压缩包（自动切换与断点续传）后一次性解压。\n\n不会删除你的工作区文件、设置、插件与脚本 API 配置。")
+                .setPositiveButton(bundled ? "重新解压" : "重新下载", (d, w) -> startToolchainInstallFlow(true))
                 .setNegativeButton("取消", null)
                 .show();
     }
@@ -4751,6 +4842,55 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    private void showChangelog() {
+        String msg = "VS Code PE v5.0.2（在线版 / 完整离线版 + 多源下载修复）\n\n"
+                + "【v5.0.2 新增与修复】\n"
+                + "• 同一版本提供两种安装包：\n"
+                + "  1) 在线版：APK 只含应用本体（约 12 MB），首次使用工具链时联网下载（约 1.0 GB）；\n"
+                + "  2) 完整离线版：APK 内置完整工具链（约 1.0 GB），首次启动直接解压，无需联网。\n"
+                + "• 在线版内置 5 条备用下载源（GitHub Release 直链 + 4 个独立加速镜像），单条失效自动切换下一条；\n"
+                + "• 修复 v5.0.1 指向不存在的 GitHub Release 资产导致所有下载源均 404 的问题；\n"
+                + "• 工具链探测、失败原因诊断与自定义源保留；完整离线版不会弹出网络下载源设置；\n"
+                + "• 修复关于页版本号仍停留在 v5.0.0、在线包体积提示不准确等文案问题；\n"
+                + "• 源码包只保留可编译源码，不再夹带历史 APK。\n\n"
+                + "【v5.0.1 修复（B 站用户反馈）】\n"
+                + "• 内置工具链默认下载源整体失效（旧 aka.doubaocdn.com 短链 404/403）导致首次启动弹「工具链下载失败 HTTP 403」：\n"
+                + "  1) 默认源改为 GitHub Release 资产 + ghproxy 国内加速镜像；\n"
+                + "  2) 下载前先对每个源做健康检查（HEAD/Range 探测），全部不可用时直接给出逐源诊断和解决办法，不再盲目重试；\n"
+                + "  3) 支持在 设置 → 离线工具链 → 「工具链下载源」自定义直连地址；\n"
+                + "  4) 失败原因细分：DNS 解析失败 / 连接超时 / TLS 证书错误 / HTTP 403 404 410 429 5xx；\n"
+                + "  5) 新源文件大小与旧包不一致时自动清理旧缓存并按新大小分段下载；\n"
+                + "  6) 支持手动放置 toolchain_download.pak 到应用 files 目录后点「继续下载」。\n\n"
+                + "【v5.0.0（Operit Agent 内部融合版）】\n"
+                + "【核心】保留原有全部界面与功能，不重写 UI；内部接入 Operit 级 Agent 内核：\n"
+                + "• 同进程同工作区多步 Agent 循环：理解 → 计划 → 调用工具 → 读取结果 → 修正 → 交付\n"
+                + "• 工作模式：Ask（只读问答）/ Plan（只出计划）/ Agent（自动规划执行）/ Code（直接改代码），AI 面板顶部「模式」切换\n"
+                + "• 流式输出、思考折叠、停止、重试上一轮、步骤记录、Token 统计与预算上限（Agent 菜单可调）\n"
+                + "• 长对话自动摘要压缩，不丢关键文件路径与结论\n\n"
+                + "【工具与权限】\n"
+                + "• 每个工具独立 Allow / Ask / Deny，默认 Ask；执行命令、删除、覆盖、提交等危险操作先弹窗展示完整命令/路径/diff\n"
+                + "• 支持本次允许、永久允许、拒绝；工具带超时、取消与异常包装\n"
+                + "• 40+ 内置工具：文件读写/精确替换/删除/遍历/搜索/TODO/ZIP、终端、编译运行、Git、web_search/web_fetch、通知/剪贴板/分享/振动/电池/设备信息/打开应用、记忆/技能/计划/子智能体\n\n"
+                + "【Agent 能力】\n"
+                + "• 记忆：会话/项目/用户三层，可查看编辑删除、导入导出、关键词检索；自动加载 .vscodepe/AGENT.md\n"
+                + "• 计划：update_plan 实时任务清单；检查点：改文件前自动快照，一键回滚\n"
+                + "• Skills：7 个内置技能（编码/调试/重构/测试/安全审计/APK 分析/项目初始化），支持 SKILL.md、zip、URL 安装与启停\n"
+                + "• MCP 客户端：Streamable HTTP / SSE，initialize、tools/list、tools/call、resources/read，MCP 工具自动进入权限审批\n"
+                + "• 工具包：.vcp（shell/python/js）注册为 pkg_<name> 工具\n"
+                + "• 工作流：JSON 步骤 tool/llm/condition/loop/confirm，变量插值，导入导出，一键运行\n"
+                + "• 子智能体：Architect / Coder / Reviewer / Tester / Researcher\n"
+                + "• 多模型档案：OpenAI 兼容（流式）/ Anthropic / Gemini，Key 池轮换与档案回退；摘要/视觉模型可单独指定\n"
+                + "• 语音输入与 TTS 朗读、图片附件（视觉模型）\n"
+                + "• 会话管理：列表、重命名、置顶、归档、搜索、分支、导出 Markdown/JSON\n\n"
+                + "【入口】AI 面板顶部新增「模式」与「Agent」按钮；原「设置」保留并新增协议类型。\n"
+                + "【签名】与旧版同包名同证书，可直接覆盖安装并保留数据与工作区。";
+        new AlertDialog.Builder(this)
+                .setTitle("更新日志与公告 · v5.0.2")
+                .setMessage(msg)
+                .setPositiveButton("确定", null)
+                .show();
+    }
+
     private void showShortcutsHelp() {
         String msg = "【文件与导航】\n"
                 + "Ctrl+S 保存  ·  Ctrl+Shift+S 另存为  ·  Ctrl+O 打开文件  ·  Ctrl+N 新建文件\n"
@@ -4781,8 +4921,12 @@ public class MainActivity extends Activity {
 
     private void showAbout() {
         String abis = Build.SUPPORTED_ABIS == null ? "-" : TextUtils.join(", ", Build.SUPPORTED_ABIS);
-        String tc = ToolchainManager.isReady(this) ? "已安装（离线可用）" : "首次启动按需下载（约 4 MB 精简安装包，工具链约 1.0 GB）";
-        String msg = "版本：4.0.0（VS Code PE 精简在线工具链版）"
+        final boolean bundled = ToolchainManager.isOfflineEdition(this);
+        String tc = ToolchainManager.isReady(this)
+                ? "已安装（离线可用）"
+                : (bundled ? "已内置于安装包，首次启动解压（约 2.9 GB，无需联网）"
+                : "首次启动按需下载（在线版约 12 MB，工具链约 1.0 GB，内置多源自动切换）");
+        String msg = "版本：5.0.2（" + (bundled ? "完整离线版" : "在线版") + "，versionCode 21）"
                 + "\n引擎：" + NativeCore.version()
                 + "\n界面：Java（Android SDK 34，targetSdk 28 以允许执行私有目录工具链）"
                 + "\n核心：C++17 · CMake · NDK 27"
@@ -4800,7 +4944,16 @@ public class MainActivity extends Activity {
                 + "\n语言包：Go / Rust / Ruby / PHP / C# / Kotlin / Swift / Lua / Dart / R 可选联网下载配置（内置高亮已覆盖，不再强制下载）"
                 + "\n新增能力：正则查找替换（捕获组 $1 / ${name}）· 真实 Git 状态/差异/提交/日志 · 多语言真实编译运行"
                 + " · 内置工具链自检与重新解压 · JSON 格式化 + clang-format · Markdown / HTML 实时预览"
-                + "\n打包 ABI：arm64-v8a（仅 64 位）"
+                + "\nAgent 内核（Operit 融合）：Ask / Plan / Agent / Code 四模式 · 多步工具循环 · 流式输出 · 停止/重试 · Token 统计与预算"
+                + "\n  · 工具注册表与权限：每工具 Allow/Ask/Deny，默认 Ask，危险操作展示完整命令/路径/diff，本次/永久允许或拒绝"
+                + "\n  · 工具：文件读写/精确替换/删除/信息/TODO 扫描/ZIP 备份 · 终端与编译运行 · Git 状态/diff/提交/日志"
+                + "\n  · 联网：web_search / web_fetch（DuckDuckGo，Bing 回退）· 系统：通知/剪贴板/分享/振动/电池/设备信息/打开应用"
+                + "\n  · 记忆（会话/项目/用户三层 + AGENT.md 规则）· 计划 update_plan · 检查点一键回滚 · 上下文自动摘要压缩"
+                + "\n  · Skills（SKILL.md，7 个内置技能，目录/zip/URL 安装）· MCP（Streamable HTTP/SSE）· 工具包 .vcp"
+                + "\n  · 工作流（JSON 编排 tool/llm/condition/loop/confirm）· 子智能体 Architect/Coder/Reviewer/Tester/Researcher"
+                + "\n  · 多模型档案（OpenAI 兼容 / Anthropic / Gemini，Key 池与回退）· 会话管理（分支/置顶/归档/搜索/导出）"
+                + "\n  · 语音输入（系统识别）· TTS 朗读（长按 AI 回复）· 图片附件（视觉模型）"
+                + "\n打包 ABI：arm64-v8a 与 armeabi-v7a 分别打包"
                 + "\n设备 ABI：" + abis
                 + "\n工作区：" + (fs == null ? "-" : fs.name() + (fs.isLocal() ? "（私有目录）" : "（SAF）"))
                 + "\n\n原有功能全部保留：语法高亮 · 代码折叠 · 自动闭合 · 行操作 · 缩进参考线 · 匹配词高亮 · 缩略图 · 查找替换"
