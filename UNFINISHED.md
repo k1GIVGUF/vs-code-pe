@@ -1,5 +1,32 @@
 # 未完成功能与已知限制（如实说明）
 
+
+> **v5.1.1（内嵌底部全栈面板版，versionCode 23）**：全栈工作台由独立 Activity 改为底部内嵌面板 `FullStackPanelView`（状态栏田字形图标展开 / 收起），删除 `FullStackHubActivity`；面板内 8 步流水线与 22 项工具矩阵、配置与探测沿用 v5.1.0。x86_64 测试包已在 Android 9 模拟器实机验证（展开不跳转、标签切换、滚动、工具弹窗、收起恢复、无崩溃）；arm64 正式包以 Release 为准；外部专业工具实际调用、系统录音/相机/剪映等 Intent 拉起与选视频分享未在实机逐项验证。
+>
+> **v5.1.0（全栈工作台版，versionCode 22）**：新增 8 步全栈流水线（学习、编码编译、Git、逆向安全、录制音频、剪辑音频、AI 模型、发布运营）与 22 项专业工具统一入口；只做适配、只读探测与配置，不重写、不捆绑 JADX/Apktool/Ghidra/IDA Pro 等第三方本体。IDA Pro 无 Android 官方版，仅提供可执行路径 / 远程地址配置；外部 CLI 与移动端应用能否真正调用取决于本机是否已安装并完成授权配置。
+>
+> **v5.0.1（versionCode 20）**：修复工具链默认下载源整体失效（B 站反馈集中问题）。下载前逐源探测、失败逐源诊断、支持自定义地址与手动放置压缩包。**默认 GitHub Release 源需要作者上传 `toolchain.pak` 到 Release `toolchain-v3` 后才可用**；在本沙箱只能静态验证代码编译与逻辑，未真机验证下载全流程。签名问题沿用 v5.0.0 说明。
+>
+> **v5.0.0（Operit Agent 内部融合版，versionCode 19）**：在保留原有界面与功能的前提下，于 `com.vscodemobile.agent` 包新增 Operit 级 Agent 内核、工具注册表与权限审批、三层记忆、计划/检查点、Skills、MCP 客户端、.vcp 工具包、JSON 工作流、子智能体、多模型档案（OpenAI 兼容 / Anthropic / Gemini）、联网搜索抓取、语音与图片附件、会话管理，并接入现有 AI 面板（顶部「模式」「Agent」按钮）。**本轮仅完成静态编译与打包校验（arm64-v8a 与 armeabi-v7a），沙箱无 Android 运行环境，Agent 工具循环、权限弹窗、MCP、Skills、工作流、语音等均未做真机动态验证。**
+>
+> **签名（重要）**：签名说明：本次构建环境未提供作者原签名 keystore（仓库内仅有 5597b2… 签名的旧 APK，无私钥）。按“禁止重新生成证书”的要求，未生成新证书，当前两个 APK 使用环境自带的 Android Debug 证书（SHA-256 `78a39c5c0c8c18031f79d960b50fddcbcec9820d7d205026ef564a7be10e1f72`）签名，因此**暂时不能直接覆盖安装 v4.9.2**。拿到作者原 keystore 后，用 `apksigner sign --ks <keystore> --ks-pass pass:<密码> --key-pass pass:<密码> --ks-key-alias <别名> --out <新.apk> <原.apk>` 重新签名即可（或把 keystore 放进工程后设置 signingConfig 重新构建）。
+>
+> v5.0.0 明确未完成项：
+> - 无障碍设备自动化（AccessibilityService 点击/滑动/读屏）、Shizuku / Root 增强：未实现（需独立服务与逐项授权，不影响编辑器主流程）。
+> - MCP stdio 传输：未实现（仅 Streamable HTTP / SSE）；MCP 资源读取提供 `mcp_<server>_read_resource` 工具。
+> - 工作流定时调度（系统闹钟/后台任务）、任务队列：未实现，当前为手动一键运行。
+> - 向量检索：仅 `MemoryStore.VectorIndex` 接口预留，未内置 embedding 模型。
+> - MNN / llama.cpp 本地模型：未接入，仅支持 OpenAI 兼容端点（Ollama / LM Studio 等）。
+> - Anthropic / Gemini 协议仅非流式；OpenAI 兼容为流式。
+> - 并行多会话同时执行：未实现（单执行线程）；会话分支、列表、搜索、导出、导入已实现。
+> - 角色卡、提示词模板、工作流、技能包的完整导入导出包格式：仅实现工作流 JSON、技能 zip/URL、记忆 JSON、会话 JSON、.vcp 的导入导出；角色卡未做独立文件格式。
+> - 提示词编辑器仅支持“自定义系统提示词”，无独立多模板管理界面（内置 8 个模板可直接填入）。
+> - VSIX 主题/代码片段/keybindings 真实生效、扩展管理：本基线源码（提交 40a5755 的源码版本为 4.1.0 时代）不含 VSIX 兼容层，本轮未新增。
+> - 编辑器增强（多文件搜索替换、符号索引、转到定义/查找引用、括号着色、代码格式化扩展、JSON/XML 格式化、文本对比、正则测试器、项目模板）与源码管理增强（逐文件暂存、分支切换、提交历史 UI）：本轮未做（基线已有正则查找替换、clang-format、Markdown/HTML 预览、Git 状态/diff）。
+> - 终端工具链工作区复用：Agent 的 `run_terminal` / `compile_run` 直接使用 PE 既有 proot 工具链；32 位包不含真实离线工具链（沿用 PE 原有边界）。
+> - 工具结果自动重试：仅网络请求层面有重试/回退；工具失败以错误文本回传模型由模型自行修正。
+
+
 > 最新版本：**v4.9.2**（versionCode 18）。本轮在 v4.9.1 基础上新增：作者留言隐藏彩蛋（连点标题 5 次 / 快速打开输入 zew / k1GIGVUF / 作者留言）、Vim 退出彩蛋（:q / :wq）。
 > v4.9.1 在 v4.9.0 基础上继续完善：工作区 ZIP 备份/导入（仅本地工作区）、TODO/FIXME 汇总（点击跳转）、最近关闭编辑器恢复（Ctrl+Shift+T，最多 12 个）；保留跨年烟花彩蛋与祝福、年度代码报告、自定义代码片段与 `armeabi-v7a` 32 位安装包。构建通过，APK 已通过 `aapt`/`apksigner` 静态校验；本环境无 Android 模拟器/真机，跨年彩蛋动画、年度报告弹窗、自定义片段弹窗未做真机点击回归。
 >
