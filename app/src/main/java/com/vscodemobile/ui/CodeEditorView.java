@@ -201,6 +201,9 @@ public class CodeEditorView extends View {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable compRunnable = this::showCompletions;
     private int compWordStart = -1;
+    private List<SuggestionAdapter.Item> compItems = new ArrayList<>();
+    private SuggestionAdapter compAdapter;
+    private int compSelected = 0;
 
     // ---------- 动作模式 ----------
     private ActionMode actionMode;
@@ -753,6 +756,8 @@ public class CodeEditorView extends View {
 
     private void insertText(String s, boolean fromIme) {
         if (s == null || s.isEmpty()) return;
+        // 输入法回车（部分键盘以 commitText("\n") 提交）同样先确认补全，避免“想选中却换行”。
+        if (fromIme && ("\n".equals(s) || "\r".equals(s)) && acceptCompletion(compSelected)) return;
         dismissCompletions();
         if (s.length() == 1 && !hasSelection() && handleTypeChar(s.charAt(0))) {
             if (isIdentChar(s.charAt(0))) scheduleCompletions();
@@ -876,6 +881,11 @@ public class CodeEditorView extends View {
     }
 
     private void deleteBefore(int count) {
+        deleteBeforeInternal(count);
+        rescheduleCompletionAfterEdit();
+    }
+
+    private void deleteBeforeInternal(int count) {
         dismissCompletions();
         if (hasSelection()) {
             pushUndo();
@@ -905,9 +915,14 @@ public class CodeEditorView extends View {
     }
 
     private void deleteAfter(int count) {
+        deleteAfterInternal(count);
+        rescheduleCompletionAfterEdit();
+    }
+
+    private void deleteAfterInternal(int count) {
         dismissCompletions();
         if (hasSelection()) {
-            deleteBefore(1);
+            deleteBeforeInternal(1);
             return;
         }
         if (cursor >= text.length()) return;
@@ -1898,11 +1913,15 @@ public class CodeEditorView extends View {
 
     private void scheduleCompletions() {
         handler.removeCallbacks(compRunnable);
-        handler.postDelayed(compRunnable, 160);
+        // v5.2.0：把补全防抖从 160ms 降到 40ms，输入后几乎即时弹出，不再有“卡一下”的迟滞感。
+        handler.postDelayed(compRunnable, 40);
     }
 
     private void dismissCompletions() {
         handler.removeCallbacks(compRunnable);
+        compItems.clear();
+        compSelected = 0;
+        compAdapter = null;
         if (compPopup != null) {
             try {
                 compPopup.dismiss();
@@ -1911,6 +1930,49 @@ public class CodeEditorView extends View {
             compPopup = null;
             compList = null;
         }
+    }
+
+    /** 编辑（删除字符等）后若光标仍在标识符末尾，重新触发补全；修复“删回去补全就消失”的一次性问题。 */
+    private void rescheduleCompletionAfterEdit() {
+        handler.removeCallbacks(compRunnable);
+        if (!isFocused() || hasSelection() || composing) return;
+        if (cursor > 0 && cursor <= text.length() && isIdentChar(text.charAt(cursor - 1))) {
+            handler.postDelayed(compRunnable, 40);
+        }
+    }
+
+    private boolean isCompletionShowing() {
+        return compPopup != null && compPopup.isShowing() && compItems != null && !compItems.isEmpty();
+    }
+
+    /** 回车 / Tab / 点击列表项统一走这里：确认当前（默认第一个）补全项，而不是插入换行。 */
+    private boolean acceptCompletion(int position) {
+        if (!isCompletionShowing()) return false;
+        if (position < 0 || position >= compItems.size()) position = 0;
+        SuggestionAdapter.Item pick = compItems.get(position);
+        int start = compWordStart < 0 ? cursor : compWordStart;
+        int end = cursor;
+        dismissCompletions();
+        if (start > end) start = end;
+        if (pick.snippet) {
+            String body = pick.body == null ? pick.label : pick.body;
+            int mark = body.indexOf('|');
+            String insert = mark >= 0 ? body.replace("|", "") : body;
+            replaceRange(start, end, insert);
+            if (mark >= 0) setCursor(start + mark, true);
+        } else {
+            replaceRange(start, end, pick.label);
+        }
+        focusEditor();
+        return true;
+    }
+
+    private boolean moveCompletionSelection(int delta) {
+        if (!isCompletionShowing()) return false;
+        compSelected = Math.floorMod(compSelected + delta, compItems.size());
+        if (compAdapter != null) compAdapter.setSelectedIndex(compSelected);
+        if (compList != null) compList.setSelection(compSelected);
+        return true;
     }
 
     private static final Set<String> KEYWORDS = new HashSet<>(Arrays.asList(
@@ -2000,18 +2062,26 @@ public class CodeEditorView extends View {
     private void showCompletions() {
         if (!isFocused() || hasSelection() || composing) return;
         int[] w = NativeCore.wordAt(text, cursor);
-        if (w.length != 2 || w[1] < 2) return;
+        if (w.length != 2 || w[1] < 2) {
+            dismissCompletions();
+            return;
+        }
         compWordStart = w[0];
         String prefix = text.substring(compWordStart, cursor);
         List<SuggestionAdapter.Item> allItems = buildCompletions(prefix);
-        if (allItems.isEmpty()) return;
+        if (allItems.isEmpty()) {
+            dismissCompletions();
+            return;
+        }
         final List<SuggestionAdapter.Item> items = new ArrayList<>(allItems.subList(0, Math.min(allItems.size(), 8)));
+        compItems = items;
+        compSelected = 0;
         int itemH = Theme.dp(getContext(), 32);
         int popupW = Theme.dp(getContext(), 250);
         int popupH = items.size() * itemH + Theme.dp(getContext(), 2);
 
+        Context c = getContext();
         if (compPopup == null) {
-            Context c = getContext();
             compList = new ListView(c);
             compList.setDivider(null);
             compList.setDividerHeight(0);
@@ -2029,24 +2099,10 @@ public class CodeEditorView extends View {
         }
         compPopup.setWidth(popupW);
         compPopup.setHeight(popupH);
-        compList.setAdapter(new SuggestionAdapter(getContext(), items));
-        compList.setOnItemClickListener((parent, view, position, id) -> {
-            if (position < 0 || position >= items.size()) return;
-            SuggestionAdapter.Item pick = items.get(position);
-            int start = compWordStart;
-            int end = cursor;
-            dismissCompletions();
-            if (pick.snippet) {
-                String body = pick.body == null ? pick.label : pick.body;
-                int mark = body.indexOf('|');
-                String insert = mark >= 0 ? body.replace("|", "") : body;
-                replaceRange(start, end, insert);
-                if (mark >= 0) setCursor(start + mark, true);
-            } else {
-                replaceRange(start, end, pick.label);
-            }
-            focusEditor();
-        });
+        compAdapter = new SuggestionAdapter(c, items);
+        compAdapter.setSelectedIndex(0);
+        compList.setAdapter(compAdapter);
+        compList.setOnItemClickListener((parent, view, position, id) -> acceptCompletion(position));
         int line = lineOfOffset(cursor);
         float cx = xAtOffset(line, cursor);
         float top = lineTop(line);
@@ -2056,7 +2112,12 @@ public class CodeEditorView extends View {
         try {
             int[] loc = new int[2];
             getLocationOnScreen(loc);
-            compPopup.showAtLocation(this, Gravity.NO_GRAVITY, loc[0] + px, loc[1] + py);
+            if (compPopup.isShowing()) {
+                // 已经弹出时只更新内容与位置，不重新 show，避免闪烁和输入卡顿。
+                compPopup.update(loc[0] + px, loc[1] + py, popupW, popupH);
+            } else {
+                compPopup.showAtLocation(this, Gravity.NO_GRAVITY, loc[0] + px, loc[1] + py);
+            }
         } catch (Exception ignored) {
         }
     }
@@ -2894,6 +2955,7 @@ public class CodeEditorView extends View {
                 } else {
                     replaceRange(st, en, s);
                 }
+                rescheduleCompletionAfterEdit();
             } else {
                 insertText(s, true);
             }
@@ -2936,6 +2998,7 @@ public class CodeEditorView extends View {
                 composing = false;
                 composingStart = composingEnd = -1;
                 invalidate();
+                rescheduleCompletionAfterEdit();
             }
             return true;
         }
@@ -2972,6 +3035,7 @@ public class CodeEditorView extends View {
 
         @Override
         public boolean performEditorAction(int actionCode) {
+            if (acceptCompletion(compSelected)) return true;
             insertText("\n", true);
             return true;
         }
@@ -3088,6 +3152,8 @@ public class CodeEditorView extends View {
                 return true;
             case KeyEvent.KEYCODE_ENTER:
             case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                // 补全列表正在显示时，回车确认当前选中的第一项；否则才是换行。
+                if (acceptCompletion(compSelected)) return true;
                 insertText("\n", true);
                 return true;
             case KeyEvent.KEYCODE_TAB:
@@ -3117,9 +3183,11 @@ public class CodeEditorView extends View {
                 else setCursor(Math.min(text.length(), cursor + 1), true);
                 return true;
             case KeyEvent.KEYCODE_DPAD_UP:
+                if (moveCompletionSelection(-1)) return true;
                 moveCursorLine(-1);
                 return true;
             case KeyEvent.KEYCODE_DPAD_DOWN:
+                if (moveCompletionSelection(1)) return true;
                 moveCursorLine(1);
                 return true;
             case KeyEvent.KEYCODE_MOVE_HOME:

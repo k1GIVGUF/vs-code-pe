@@ -32,7 +32,8 @@ public class LanguagePackManager {
     }
 
     private static final String BASE = "https://raw.githubusercontent.com/microsoft/vscode/main/extensions/";
-    private static final String MIRROR = "https://cdn.jsdelivr.net/gh/microsoft/vscode@main/extensions/";
+    /** v5.2.0：不再使用 jsDelivr 等外部 CDN，统一改为 GitHub 原始地址 + 加速前缀。 */
+    private static final String MIRROR = "https://ghproxy.net/" + BASE;
 
     public static final Pack[] PACKS = {
             new Pack("go", "Go", "go", BASE + "go/language-configuration.json", "Go 语言语法高亮与注释配置"),
@@ -97,7 +98,7 @@ public class LanguagePackManager {
                 .setTitle("需要下载语言包")
                 .setMessage("“" + p.name + "” 语言包尚未安装。\n\n"
                         + p.note + "。\n"
-                        + "将联网从 GitHub（microsoft/vscode 官方仓库，失败时自动切换 jsDelivr CDN 镜像）下载 language-configuration.json（约 1–3 KB）。\n\n"
+                        + "将联网从 GitHub（microsoft/vscode 官方仓库，失败时自动切换 GitHub 加速镜像（ghproxy / gh-proxy））下载 language-configuration.json（约 1–3 KB）。\n\n"
                         + "是否立即下载？")
                 .setPositiveButton("下载", (d, w) -> downloadAsync(a, p, onDone))
                 .setNegativeButton("取消", null)
@@ -124,13 +125,22 @@ public class LanguagePackManager {
         }, "vscm-langpack").start();
     }
 
-    /** 依次尝试 GitHub 原始地址与 jsDelivr 镜像，下载并校验 JSON。 */
+    /** v5.2.0：依次尝试多条 GitHub 加速镜像，最后回退 GitHub 原始地址，下载并校验 JSON。 */
     private static String download(Context c, Pack p) {
-        String e1 = downloadOnce(c, p, p.url);
-        if (e1 == null) return null;
-        String e2 = downloadOnce(c, p, p.mirror);
-        if (e2 == null) return null;
-        return "GitHub: " + e1 + "；镜像: " + e2;
+        String[] candidates = new String[]{
+                "https://ghproxy.net/" + p.url,
+                "https://gh-proxy.com/" + p.url,
+                "https://gh-proxy.org/" + p.url,
+                p.url
+        };
+        StringBuilder errs = new StringBuilder();
+        for (int i = 0; i < candidates.length; i++) {
+            String e = downloadOnce(c, p, candidates[i]);
+            if (e == null) return null;
+            if (errs.length() > 0) errs.append("；");
+            errs.append(i == candidates.length - 1 ? "GitHub直连: " : "加速源" + (i + 1) + ": ").append(e);
+        }
+        return errs.toString();
     }
 
     private static String downloadOnce(Context c, Pack p, String urlStr) {

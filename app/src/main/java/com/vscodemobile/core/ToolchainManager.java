@@ -45,20 +45,22 @@ public final class ToolchainManager {
     // v5.0.1：旧的 aka.doubaocdn.com 两个短链已失效（HEAD 404 / Range 403），
     // 默认源改为 GitHub Release 资产 + 国内加速镜像；用户可在 设置→工具链下载源 覆盖。
     public static final String URL_GITHUB = "https://github.com/k1GIVGUF/vs-code-pe/releases/download/toolchain-v3/toolchain.pak";
-    public static final String URL_PRIMARY = URL_GITHUB;
+    /** v5.2.0（520 修订）：所有内置下载源统一指向 GitHub 加速地址（镜像前缀 + GitHub 官方下载链接）。 */
     public static final String URL_MIRROR = "https://ghproxy.net/" + URL_GITHUB;
+    public static final String URL_PRIMARY = URL_MIRROR;
     /** 兼容旧引用 */
     public static final String URL_SECONDARY = URL_MIRROR;
     /**
-     * v5.0.2：在线版内置多条备用下载源（直连 GitHub Release + 多个独立加速镜像）。
-     * 任何一条失效都会自动切换下一条，不再单链单点故障；用户自定义源优先级最高。
+     * v5.2.0：在线版内置多条 GitHub 加速源，全部由 GitHub Release 官方链接拼接加速前缀，
+     * 不依赖任何第三方网盘/短链；加速源全部失败时再回退 GitHub 直连。
+     * 用户自定义源优先级最高。
      */
     private static final String[] URLS_BUILTIN = new String[]{
-            URL_GITHUB,
             URL_MIRROR,
             "https://gh-proxy.com/" + URL_GITHUB,
             "https://gh-proxy.org/" + URL_GITHUB,
-            "https://ghproxy.cfd/" + URL_GITHUB
+            "https://ghproxy.cfd/" + URL_GITHUB,
+            URL_GITHUB
     };
     public static final long EXPECTED_ARCHIVE_BYTES = 1049165189L;
     private static final String HOME_MARKER = ".vscm_home_ready";

@@ -29,11 +29,18 @@ public class SuggestionAdapter extends BaseAdapter {
     private final Context context;
     private final List<Item> items;
     private final int itemHeight;
+    private int selectedIndex = 0;
 
     public SuggestionAdapter(Context c, List<Item> items) {
         this.context = c;
         this.items = items;
         this.itemHeight = Theme.dp(c, 32);
+    }
+
+    /** v5.2.0：高亮当前补全项，回车 / 点击都确认这一项。 */
+    public void setSelectedIndex(int index) {
+        selectedIndex = index;
+        notifyDataSetChanged();
     }
 
     @Override
@@ -90,12 +97,14 @@ public class SuggestionAdapter extends BaseAdapter {
         TextView glyph = (TextView) row.findViewWithTag("glyph");
         TextView label = (TextView) row.findViewWithTag("label");
         TextView detail = (TextView) row.findViewWithTag("detail");
+        boolean sel = position == selectedIndex;
+        row.setBackgroundColor(sel ? 0xFF094771 : 0x00000000);
         glyph.setText(it.glyph);
         glyph.setTextColor(it.color);
         label.setText(it.label);
-        label.setTextColor(0xFFE7E7E7);
+        label.setTextColor(sel ? 0xFFFFFFFF : 0xFFE7E7E7);
         detail.setText(it.detail);
-        detail.setTextColor(0xFF8A8A8A);
+        detail.setTextColor(sel ? 0xFFD6E9FF : 0xFF8A8A8A);
         return row;
     }
 }

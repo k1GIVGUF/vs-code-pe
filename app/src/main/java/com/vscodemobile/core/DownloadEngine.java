@@ -18,14 +18,14 @@ import java.util.concurrent.atomic.AtomicReference;
  * 纯 Java 的分段多线程下载引擎（不依赖 Android API，可在主机上单独测试）。
  *
  * 针对 1 GB 离线工具链：
- *  - 默认 4 条连接并行 Range 下载到 files/toolchain-parts/part_0..3，每条连接独立自动重试、
+ *  - 默认 8 条连接并行 Range 下载到 files/toolchain-parts/part_0..7，每条连接独立自动重试、
  *    断点续传，并轮流尝试多个镜像；全部完成后由 SequenceInputStream 顺序拼成 gzip 流解压。
  *  - 如果并行下载持续失败（如代理拦截 Range），自动降级为单连接断点续传，
  *    继续把文件写到 toolchain_download.pak（该文件已存在部分内容时也会沿用单连接续传）。
  *  - 与服务器之间只使用 HTTP GET + Range（不依赖 HEAD，兼容只支持 GET 的签名 CDN）。
  */
 public final class DownloadEngine {
-    public static final int DEFAULT_THREADS = 4;
+    public static final int DEFAULT_THREADS = 8;
     public static final String PARTS_DIR = "toolchain-parts";
 
     public interface Listener {
@@ -51,7 +51,7 @@ public final class DownloadEngine {
         return new File(partsDir, "part_" + index);
     }
 
-    /** 分段目录中的 4 个 part 是否已全部达到预期长度 */
+    /** 分段目录中的全部分段是否已全部达到预期长度 */
     public static boolean isPartsComplete(File partsDir, long expected) {
         for (int i = 0; i < DEFAULT_THREADS; i++) {
             long len = segmentLength(expected, i, DEFAULT_THREADS);
@@ -71,7 +71,7 @@ public final class DownloadEngine {
         return sum;
     }
 
-    /** 按 part_0..part_3 顺序拼接成单条输入流（用于 GZIPInputStream / tar 解压） */
+    /** 按 part_0..part_7 顺序拼接成单条输入流（用于 GZIPInputStream / tar 解压） */
     public static InputStream openCombinedStream(File partsDir) throws IOException {
         Vector<InputStream> streams = new Vector<>();
         for (int i = 0; i < DEFAULT_THREADS; i++) {

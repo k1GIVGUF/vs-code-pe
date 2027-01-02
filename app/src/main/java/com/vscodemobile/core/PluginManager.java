@@ -332,16 +332,13 @@ public class PluginManager {
                 String u = url.trim();
                 if (!u.startsWith("http://") && !u.startsWith("https://")) u = "https://" + u;
                 List<String> candidates = new ArrayList<>();
-                candidates.add(u);
-                if (u.startsWith("https://raw.githubusercontent.com/")) {
-                    String rest = u.substring("https://raw.githubusercontent.com/".length());
-                    int a = rest.indexOf('/');
-                    int b = a < 0 ? -1 : rest.indexOf('/', a + 1);
-                    if (b > a) {
-                        candidates.add("https://cdn.jsdelivr.net/gh/" + rest.substring(0, a) + "/" + rest.substring(a + 1, b)
-                                + "@" + rest.substring(b + 1));
-                    }
+                // v5.2.0：GitHub 源统一走加速镜像，不再使用 jsDelivr 等其他站点；原地址作为最后回退。
+                if (u.startsWith("https://raw.githubusercontent.com/") || u.startsWith("https://github.com/")) {
+                    candidates.add("https://ghproxy.net/" + u);
+                    candidates.add("https://gh-proxy.com/" + u);
+                    candidates.add("https://gh-proxy.org/" + u);
                 }
+                candidates.add(u);
                 String lastErr = "下载失败";
                 for (String cand : candidates) {
                     java.net.HttpURLConnection conn = null;

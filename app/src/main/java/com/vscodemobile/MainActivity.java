@@ -872,7 +872,7 @@ public class MainActivity extends Activity {
         splitHost.addView(aiPanelContainer, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0f));
         column.addView(splitHost, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // ---------- 全栈工作台：内嵌底部面板（点击状态栏田字形图标展开） ----------
+        // ---------- 全栈工作台：左侧滑出面板（点击状态栏田字形图标展开，v5.2.0 520 修订） ----------
         fullStackPanel = new FullStackPanelView(this, new FullStackPanelView.Callbacks() {
             @Override
             public void onAction(String action) {
@@ -885,9 +885,6 @@ public class MainActivity extends Activity {
             }
         });
         fullStackPanel.setVisibility(View.GONE);
-        int panelHeight = Math.max(dp(300), Math.min(dp(420),
-                (int) (getResources().getDisplayMetrics().heightPixels * 0.56f)));
-        column.addView(fullStackPanel, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, panelHeight));
 
         // ---------- 状态栏 ----------
         LinearLayout statusBar = new LinearLayout(this);
@@ -971,6 +968,17 @@ public class MainActivity extends Activity {
         sideLp.bottomMargin = dp(24);
         root.addView(sidebar, sideLp);
 
+        // 全栈工作台固定在左侧（覆盖文件栏/编辑区左侧），不再占用底部纵向空间；
+        // 仿 Meteor Client ClickGUI：窄分类栏 + 右侧内容列，紧凑单列列表。
+        FrameLayout.LayoutParams fsLp = new FrameLayout.LayoutParams(
+                Math.min(dp(336), Math.max(dp(240), getResources().getDisplayMetrics().widthPixels - dp(54))),
+                ViewGroup.LayoutParams.MATCH_PARENT);
+        fsLp.gravity = Gravity.START;
+        fsLp.leftMargin = dp(44);
+        fsLp.topMargin = dp(38);
+        fsLp.bottomMargin = dp(24);
+        root.addView(fullStackPanel, fsLp);
+
         setContentView(root);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         root.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
@@ -991,7 +999,12 @@ public class MainActivity extends Activity {
 
     private void setFullStackPanelVisible(boolean show) {
         if (fullStackPanel == null) return;
+        if (show) {
+            // 与左侧文件侧栏互斥，避免两个抽屉重叠。
+            try { closeSidebar(); } catch (Throwable ignored) {}
+        }
         fullStackPanel.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) fullStackPanel.bringToFront();
         if (fullStackGridBtn != null) {
             fullStackGridBtn.setColorFilter(show ? 0xFFFFFFFF : 0xFFCCCCCC);
             fullStackGridBtn.setBackgroundColor(show ? 0xFF37373D : 0x00000000);
@@ -1994,6 +2007,9 @@ public class MainActivity extends Activity {
         if (sidebarOpen && sidebarMode == mode) {
             closeSidebar();
             return;
+        }
+        if (fullStackPanel != null && fullStackPanel.getVisibility() == View.VISIBLE) {
+            setFullStackPanelVisible(false);
         }
         sidebarMode = mode;
         hideKeyboard();
@@ -3888,7 +3904,7 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("下载离线语言工具链？")
                 .setMessage("当前为在线版（" + currentApkSizeHint() + "），未内置离线语言工具链，首次使用编译功能时需要联网下载一次。\n\n"
-                        + "• 下载大小：约 1.0 GB（gzip 压缩包，4 线程分段加速 + 断点续传，内置多条备用源自动切换）\n"
+                        + "• 下载大小：约 1.0 GB（gzip 压缩包，8 线程分段加速 + 断点续传，全部使用 GitHub 加速源并自动切换）\n"
                         + "• 解压后占用：约 2.9 GB（仅首次安装，完成后可完全离线使用）\n"
                         + "• 请至少预留 4 GB 可用存储空间\n\n"
                         + "包含：Clang（C/C++）、OpenJDK 21、Kotlin、Gradle、Python 3 + pip/numpy/pandas/scipy/pillow、"
@@ -3916,7 +3932,15 @@ public class MainActivity extends Activity {
     /** 启动一次性下载 + 解压流程（不可取消；reinstall=true 表示先清理旧前缀重新下载） */
     private void startToolchainInstallFlow(boolean reinstall) {
         if (ToolchainManager.isReady(this) && !reinstall) return;
-        if (toolchainFlowRunning || toolchainDialogShowing) return;
+        if (toolchainFlowRunning) {
+            // 已转入后台下载/解压：再次点击入口时把进度弹窗重新显示出来，不重复启动任务。
+            if (toolchainFlowDialog != null && !toolchainFlowDialog.isShowing()) {
+                toolchainDialogShowing = true;
+                try { toolchainFlowDialog.show(); } catch (Throwable ignored) {}
+            }
+            return;
+        }
+        if (toolchainDialogShowing) return;
         final boolean bundled = ToolchainManager.isOfflineEdition(this);
         toolchainFlowRunning = true;
         toolchainDialogShowing = true;
@@ -3924,12 +3948,24 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(16), dp(20), dp(8));
 
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(this);
         title.setText(bundled ? "解压内置离线工具链" : "安装离线语言工具链");
         title.setTextSize(15);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(0xFFE7E7E7);
-        box.addView(title);
+        titleRow.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        // v5.2.0：弹窗顶部提供“忽略”——收起弹窗后继续后台下载/解压，用户可以同时写代码。
+        TextView ignoreBtn = new TextView(this);
+        ignoreBtn.setText("忽略");
+        ignoreBtn.setTextSize(12.5f);
+        ignoreBtn.setTextColor(0xFF9CDCFE);
+        ignoreBtn.setPadding(dp(12), dp(4), dp(6), dp(4));
+        ignoreBtn.setContentDescription("忽略弹窗并在后台继续");
+        titleRow.addView(ignoreBtn);
+        box.addView(titleRow);
 
         TextView status = new TextView(this);
         status.setTextSize(12.5f);
@@ -3955,15 +3991,25 @@ public class MainActivity extends Activity {
         hint.setPadding(0, dp(8), 0, 0);
         hint.setText(bundled
                 ? "安装包已内置完整工具链，无需联网；首次解压约需 2.9 GB 空间，解压完成后可完全离线使用。安装期间请保持应用在前台。"
-                : "4 线程分段加速，支持断点续传与多条备用镜像自动切换；解压完成后自动删除 1 GB 压缩包。安装期间请保持应用在前台。");
+                : "8 线程分段加速，支持断点续传与多条 GitHub 加速源自动切换；解压完成后自动删除 1 GB 压缩包。安装期间请保持应用在前台。");
         box.addView(hint);
 
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        final AlertDialog dialog = new AlertDialog.Builder(this)
                 .setView(box)
-                .setCancelable(false)
+                .setCancelable(true)
                 .create();
         dialog.setCanceledOnTouchOutside(false);
         toolchainFlowDialog = dialog;
+        ignoreBtn.setOnClickListener(v -> {
+            toolchainDialogShowing = false;
+            if (dialog.isShowing()) dialog.dismiss();
+            toast(bundled ? "已转入后台解压，可继续写代码；完成后会提示" : "已转入后台下载，可继续写代码；完成后会提示");
+        });
+        dialog.setOnCancelListener(d -> {
+            // 返回键等同“忽略”：不中断后台任务
+            toolchainDialogShowing = false;
+            toast(bundled ? "已转入后台解压，可继续写代码；完成后会提示" : "已转入后台下载，可继续写代码；完成后会提示");
+        });
         dialog.show();
         if (dialog.getWindow() != null) {
             dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -4067,7 +4113,7 @@ public class MainActivity extends Activity {
             long partial = ToolchainManager.partialDownloadBytes(this);
             String[] urls = ToolchainManager.resolveUrls(this);
             String msg = "当前为在线版（" + currentApkSizeHint() + "），离线工具链按需下载：\n\n"
-                    + "• 下载约 1.0 GB（4 线程分段加速 + 断点续传），解压约 2.9 GB\n"
+                    + "• 下载约 1.0 GB（8 线程分段加速 + 断点续传），解压约 2.9 GB\n"
                     + "• 解压完成后删除压缩包，之后可完全离线编译\n"
                     + "• 内置 " + urls.length + " 条下载源，单条失效会自动切换下一条\n"
                     + (partial > 0 ? "• 已缓存部分下载：" + (partial / 1048576) + " MB，点击可继续\n\n" : "\n")

@@ -31,25 +31,36 @@
 - **UI：Java**（纯 Android Framework，无第三方依赖，无 AndroidX）
 - **核心：C++17**（NDK / CMake，JNI 调用，负责词法分析、折叠范围、查找、大纲、补全、诊断、文件读写等）
 - **架构：64 位 `arm64-v8a` 与 32 位 `armeabi-v7a` 双 ABI 分别打包**
-- **双版本安装包（v5.2.0，arm64-v8a）**：在线版约 4 MB（工具链首次按需下载，内置 5 条下载源）；完整离线版约 1005 MB（内置约 1.0 GB 工具链，首次启动本地解压，离线可用）。均含内置 AI 工作区助手（Operit Agent 融合内核）、APK 反编译管理器、JetBrains Mono 与思源黑体字体
-- **离线工具链：约 1.0 GB 压缩包（解压后约 2.9 GB），首次使用按需一次性下载（4 线程分段加速 + 断点续传）**
-- **版本：v5.2.0**（versionCode 24，在线 / 完整离线双版本 + 内嵌底部全栈工作台 + 127 项专业工具矩阵 + 5 条工具链下载源）
+- **v5.2.0（520 Edition）安装包**：在线版约 4 MB（arm64-v8a / armeabi-v7a 32 位）；完整离线版约 1005 MB（arm64-v8a，内置约 1.0 GB 工具链，首次启动本地解压，离线可用）。均含内置 AI 工作区助手（Operit Agent 融合内核）、APK 反编译管理器、JetBrains Mono 与思源黑体字体
+- **离线工具链：约 1.0 GB 压缩包（解压后约 2.9 GB），首次使用按需一次性下载（8 线程分段加速 + 断点续传，下载弹窗可忽略，边下边写代码）**
+- **版本：v5.2.0（520 Edition，versionCode 25）**：左侧滑出全栈工作台（仿 Meteor Client ClickGUI，左侧分类栏 + 右侧单列工具列表）+ 127 项专业工具矩阵 + 520 彩蛋 + GitHub 官方加速多源（ghproxy / gh-proxy / GitHub 直连，5 条回退）+ 32 位在线版
 
 > 说明：这是"复刻"而不是微软 VS Code 的移植——不含 Electron / Monaco / 扩展市场 / LSP / DAP。它把 VS Code Dark+ 的界面、布局与最常用的编辑能力，用 Java + C++ 在手机上重新实现，并在 v2.0 内置了可离线运行的真实语言编译器与常用开发工具链（Clang / OpenJDK / Kotlin / Python / Node.js / Go / Rust / Ruby / PHP / Lua / SQLite / Git 等）。
 
 ---
 
-## 最新版本（v5.2.0 · 全栈工作台 UI 重构 + 127 项工具矩阵）
+## 最新版本（v5.2.0 · 520 Edition · 左侧全栈工作台 + 127 项工具矩阵）
 
-> 包名 `com.vscodemobile`，versionCode 24，versionName 5.2.0，arm64-v8a；在线版 / 完整离线版双版本。保持编辑器界面、AI 面板、逆向工作室等原有功能不变。
+> 包名 `com.vscodemobile`，**versionCode 25**，versionName `5.2.0`；提供 64 位在线版 / 64 位完整离线版 / **32 位（armeabi-v7a）在线版**。签名与旧版一致，可直接覆盖安装并保留工作区、设置与已安装工具链。
 
-### 本次更新
-- **UI 统一重构**：内嵌底部面板采用 VS Code Dark+ 统一色板与组件规范：标题栏（田字标识 + 状态胶囊 + 关闭）、三标签栏（全栈总览 / 工具库 / 接入原则）、状态摘要条；总览页新增 2×2 关键指标与带徽章的 2×2 快捷田字格；流水线 8 步排版统一。
-- **工具库扩充到 127 项**：从 22 项扩到 127 项，覆盖编码（Vim/Neovim/Micro/Helix/ripgrep/jq/fd/tmux）、构建（Clang/CMake/Ninja/Make/JDK/Kotlin/Gradle/Maven/Python/pip/Node/npm/esbuild/Go/Rust/Cargo/Ruby/PHP/Lua）、Git（Git/Git LFS/gh）、调试（GDB/LLDB/strace）、逆向（binutils/strings/JADX/Apktool/Ghidra/IDA Pro/radare2/Rizin/Cutter）、安全（Frida/objection/apksigner/zipalign/keytool/mobsfscan/Androguard）、网络（curl/wget/OpenSSH/rsync/Nmap）、数据库（SQLite/psql/MySQL/MariaDB/redis-cli）、剪辑（FFmpeg/FFprobe/yt-dlp/HandBrake/MKVToolNix/Shotcut/Kdenlive/OpenShot/LosslessCut）、音频（Audacity/SoX/LAME）、图像（GIMP/Inkscape/ImageMagick/Krita/Blender）、模型（Ollama/llama.cpp/Whisper/whisper.cpp/ComfyUI/Open WebUI）、应用（剪映/CapCut/VLC/NewPipe/Seal/录音机/相机/视频库/Termux/F-Droid/Markor/Kiwix）、发布（B站/抖音/YouTube/GitHub/GitLab/Gitee/Codeberg/知乎/掘金/CSDN/小红书/DEV/Hashnode/Medium）、学习（freeCodeCamp/菜鸟教程/Hello 算法/MDN/CS自学指南/Pro Git/CTF Wiki/OWASP/PortSwigger/TryHackMe/HTB/picoCTF/LeetCode/roadmap.sh/OSSU/Linux Journey）。
-- **工具库交互**：顶部搜索框 + 横向分类筛选条 + 双列高密度卡片；点击任意工具查看协议/来源、探测状态、接入说明、配置路径与版本测试；缺失时给出安装提示与项目主页。
-- **统一适配原则**：只做统一入口与只读探测，不重写、不打包、不分发第三方专业工具本体；桌面 GUI 工具需通过 Termux X11 / 远程桌面或远程服务器部署后配置路径。
-- **验证**：v5.2.0 源码通过 Java 编译，x86_64 测试包在 Android 9 模拟器验证工具库计数 125、搜索与分类筛选、工具详情弹窗、收起/展开与返回键均正常、无崩溃。
-- 详细记录见 [`v5.2.0-更新日志与公告.md`](v5.2.0-更新日志与公告.md)，v5.1.1 记录见 [`v5.1.1-更新日志与公告.md`](v5.1.1-更新日志与公告.md)。
+### 520 修订亮点
+- **左侧滑出全栈工作台（参考 Meteor Client ClickGUI）**：不再占底部编辑区；左侧 62dp 窄分类栏（总览 / 全部 / 15 个分类 / 原则，带色条与数量计数）+ 右侧紧凑内容列（常驻搜索 + 单列 36dp 工具行）。总览指标改单行 4 KPI，快捷入口改横向药丸，8 步流水线改紧凑行；工具点击直接执行主操作，长按查看详情 / 配置 / 一键安装。
+- **520 特别彩蛋**：标题栏粉色 `520` 徽章，点击显示「520 · 版本彩蛋」祝福；公告：作者回家过年了，不给你们做了（开玩笑的）。
+- **下载统一 GitHub 官方链接 + 加速前缀**：工具链 / 语言包 / 插件全部走 github.com / raw.githubusercontent.com，优先 `ghproxy.net`、`gh-proxy.com`、`gh-proxy.org`、`ghproxy.cfd`，最后回退 GitHub 直连；不再使用 jsDelivr 或第三方网盘。
+- **8 线程分段下载 + 弹窗可忽略**：工具链下载弹窗右上角新增「忽略」，收起后后台继续下载/校验/解压，可立即边下载边写代码；重新进入会恢复进度弹窗；返回键等同忽略。
+- **代码补全修复**：防抖 160ms→40ms；回车优先确认第一项而不是换行；退格删除后自动重新触发补全且不再一次性消失；上下键可移动选中项；补全列表新增选中高亮。
+- **一键安装**：长按未就绪 CLI 工具可解析 `pkg/pip/npm` 安装命令并在内置工具链执行，应用内显示输出与退出码；应用未安装时优先 `market://` 直跳商店。
+- **32 位在线版**：`VS-Code-PE-v5.2.0-online-armeabi-v7a.apk`；离线工具链为 64 位二进制，仅在 arm64-v8a 离线包内置，32 位版会提示并阻止不兼容下载。
+
+### 下载（GitHub Release 官方链接 + 加速前缀）
+- Release 页：`https://github.com/k1GIVGUF/vs-code-pe/releases/tag/v5.2.0`
+- 加速访问：`https://ghproxy.net/https://github.com/k1GIVGUF/vs-code-pe/releases/tag/v5.2.0`
+- 资产：`VS-Code-PE-v5.2.0-online-arm64-v8a.apk`、`VS-Code-PE-v5.2.0-offline-arm64-v8a.apk`、`VS-Code-PE-v5.2.0-online-armeabi-v7a.apk`、`VS-Code-PE-source-v5.2.0.zip`、`VS-Code-PE-v5.2.0-SHA256SUMS.txt`
+- 仓库只放源码与文档，APK 与工具链只放 Release；源码包不含 APK。
+
+### 验证
+- x86_64 在线版在 Android 9 模拟器实机验证：左侧面板总览、分类切换（逆向 10 项）、单列工具列表、长按详情弹窗与“一键安装”入口、520 彩蛋、窄屏布局、无崩溃。
+- 详细记录见 [`v5.2.0-更新日志与公告.md`](v5.2.0-更新日志与公告.md)。
 
 ## 往期版本（v5.1.1 · 内嵌底部全栈面板 + 22 项专业工具统一入口）
 

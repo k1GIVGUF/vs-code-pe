@@ -43,10 +43,17 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
- * 内嵌式全栈工作台面板：仿桌面 VS Code 的底部面板，直接展开在主界面编辑区下方。
- * v5.2.0：统一视觉、工具库分类筛选与搜索、127 项专业工具矩阵；只做统一入口与适配，不重写专业工具。
+ * 全栈工作台（v5.2.0 · 520 Edition）。
+ *
+ * v5.2.0 修订：从底部“占地方”的面板改为左侧滑出面板，结构参考 Meteor Client ClickGUI：
+ *   - 左侧窄分类栏（总览 / 全部 / 15 个分类 / 原则），可竖向滚动；
+ *   - 右侧紧凑内容列：顶部搜索 + 单列高密度工具行，不再使用大块 2×2 田字格卡片；
+ *   - 点击工具直接执行主操作，长按查看详情/配置路径/一键安装；
+ *   - 所有内置下载入口统一指向 GitHub 官方链接 + 加速前缀。
  */
 public class FullStackPanelView extends LinearLayout {
     private static final String SP = "fullstack_hub";
@@ -70,6 +77,10 @@ public class FullStackPanelView extends LinearLayout {
     private static final int COLOR_TEXT = 0xFFE7E7E7;
     private static final int COLOR_SUB = 0xFF9D9D9D;
     private static final int COLOR_MUTED = 0xFF8A8A8A;
+
+    private static final String KEY_OVERVIEW = "__overview__";
+    private static final String KEY_ALL = "__all__";
+    private static final String KEY_PRINCIPLES = "__principles__";
 
     public interface Callbacks {
         void onAction(String action);
@@ -105,30 +116,32 @@ public class FullStackPanelView extends LinearLayout {
     private final Activity host;
     private final Callbacks callbacks;
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private ExecutorService exec;
+    private final ExecutorService exec;
     private final Map<String, String> probe = new LinkedHashMap<>();
     private boolean probing;
     private boolean toolchainReady;
 
     private final List<Tool> tools = new ArrayList<>();
     private final List<String> learningUrls = new ArrayList<>();
-    private final List<TextView> categoryChipViews = new ArrayList<>();
-    private final List<String> categoryNames = new ArrayList<>();
-    private static final String CATEGORY_ALL = "全部";
+
+    // 左侧分类栏（Meteor ClickGUI 风格）
+    private final List<String> railKeys = new ArrayList<>();
+    private final List<LinearLayout> railItems = new ArrayList<>();
+    private final List<TextView> railTitleViews = new ArrayList<>();
+    private final List<TextView> railCountViews = new ArrayList<>();
+    private final List<View> railBars = new ArrayList<>();
+    private final List<Integer> railColors = new ArrayList<>();
+    private String currentKey = KEY_OVERVIEW;
 
     private TextView summaryView;
     private TextView headerStatus;
     private EditText toolSearch;
-    private LinearLayout toolsHeader;
-    private LinearLayout categoryChipRow;
-    private ScrollView scroll;
+    private ScrollView contentScroll;
     private LinearLayout contentBox;
-    private final TextView[] tabTitles = new TextView[3];
-    private final View[] tabUnderlines = new View[3];
-    private int activeTab = 0;
     private int scrollY = 0;
     private String toolQuery = "";
-    private String toolCategory = CATEGORY_ALL;
+    private int activeTab = 0; // 0 总览 / 1 工具 / 2 原则（兼容外部 selectTab 调用）
+    private boolean suppressSearch;
 
     public FullStackPanelView(Activity host, Callbacks callbacks) {
         super(host);
@@ -137,11 +150,11 @@ public class FullStackPanelView extends LinearLayout {
         setOrientation(VERTICAL);
         setBackgroundColor(COLOR_BG);
         setClickable(true);
-        setElevation(dp(6));
+        setElevation(dp(8));
         exec = Executors.newSingleThreadExecutor();
         buildTools();
         buildPanelUi();
-        renderTab();
+        selectRail(KEY_OVERVIEW);
         updateSummary();
         startProbe();
     }
@@ -171,11 +184,11 @@ public class FullStackPanelView extends LinearLayout {
         return true;
     }
 
+    /** 兼容旧入口：0 总览，1 全部工具，2 接入原则。 */
     public void selectTab(int tab) {
-        if (tab < 0 || tab > 2) tab = 0;
-        activeTab = tab;
-        if (scroll != null) scroll.scrollTo(0, 0);
-        renderTab();
+        if (tab == 0) selectRail(KEY_OVERVIEW);
+        else if (tab == 2) selectRail(KEY_PRINCIPLES);
+        else selectRail(KEY_ALL);
     }
 
     private int dp(float v) {
@@ -207,44 +220,54 @@ public class FullStackPanelView extends LinearLayout {
         Toast.makeText(host, s, Toast.LENGTH_SHORT).show();
     }
 
-    // ================================================================ 面板骨架
+    // ================================================================ 左侧面板骨架
 
     private void buildPanelUi() {
-        // 与编辑区之间的 VS Code 风格横向分隔线
-        View topLine = new View(host);
-        topLine.setBackgroundColor(COLOR_BORDER);
-        addView(topLine, new LayoutParams(LayoutParams.MATCH_PARENT, dp(1)));
-
-        // 顶部标题栏：田字标识 + 标题 + 环境状态 + 关闭
+        // ---------- 标题栏：田字标 + 标题 + 520 徽章 + 状态 + 关闭 ----------
         LinearLayout header = new LinearLayout(host);
         header.setOrientation(HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setBackgroundColor(COLOR_PANEL);
-        header.setPadding(dp(10), 0, dp(4), 0);
+        header.setPadding(dp(8), 0, dp(2), 0);
 
         TextView mark = tv("田", 15, COLOR_BLUE);
         mark.setTypeface(Typeface.DEFAULT_BOLD);
         mark.setGravity(Gravity.CENTER);
         mark.setBackground(bg(0xFF1E1E1E, 2, COLOR_BORDER, 1));
-        header.addView(mark, new LayoutParams(dp(24), dp(24)));
+        header.addView(mark, new LayoutParams(dp(26), dp(26)));
 
         LinearLayout titles = new LinearLayout(host);
         titles.setOrientation(VERTICAL);
-        titles.setPadding(dp(8), 0, 0, 0);
-        TextView title = tv("全栈工作台", 13, COLOR_TEXT);
+        titles.setPadding(dp(7), 0, 0, 0);
+        TextView title = tv("全栈工作台", 12.5f, COLOR_TEXT);
         title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setSingleLine(true);
         titles.addView(title);
-        TextView sub = tv("FULL-STACK WORKBENCH", 8.5f, COLOR_MUTED);
-        sub.setLetterSpacing(0.12f);
+        TextView sub = tv("5.2.0 · 520 EDITION", 8f, COLOR_PINK);
+        sub.setLetterSpacing(0.08f);
+        sub.setSingleLine(true);
         titles.addView(sub);
         header.addView(titles, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
 
-        headerStatus = tv("● 检测中", 9.5f, COLOR_SUB);
+        // 520 特别徽章：点一下有彩蛋
+        TextView badge520 = tv("520", 9.5f, COLOR_PINK);
+        badge520.setTypeface(Typeface.DEFAULT_BOLD);
+        badge520.setGravity(Gravity.CENTER);
+        badge520.setSingleLine(true);
+        badge520.setPadding(dp(6), dp(3), dp(6), dp(3));
+        badge520.setBackground(bg(0xFF2B1E23, 10, COLOR_PINK, 1));
+        badge520.setContentDescription("520 版本彩蛋");
+        badge520.setOnClickListener(v -> show520EasterEgg());
+        LinearLayout.LayoutParams blp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        blp.rightMargin = dp(4);
+        header.addView(badge520, blp);
+
+        headerStatus = tv("● 检测中", 9f, COLOR_SUB);
         headerStatus.setSingleLine(true);
-        headerStatus.setPadding(dp(6), dp(3), dp(6), dp(3));
+        headerStatus.setPadding(dp(5), dp(2), dp(5), dp(2));
         headerStatus.setBackground(bg(0xFF1E1E1E, 2, COLOR_BORDER, 1));
         LinearLayout.LayoutParams slp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        slp.rightMargin = dp(4);
+        slp.rightMargin = dp(2);
         header.addView(headerStatus, slp);
 
         TextView close = tv("×", 18, 0xFFCCCCCC);
@@ -253,112 +276,52 @@ public class FullStackPanelView extends LinearLayout {
         close.setOnClickListener(v -> {
             if (callbacks != null) callbacks.onClose();
         });
-        header.addView(close, new LayoutParams(dp(30), dp(36)));
+        header.addView(close, new LayoutParams(dp(28), dp(36)));
         addView(header, new LayoutParams(LayoutParams.MATCH_PARENT, dp(40)));
 
         View headerLine = new View(host);
         headerLine.setBackgroundColor(COLOR_BORDER);
         addView(headerLine, new LayoutParams(LayoutParams.MATCH_PARENT, dp(1)));
 
-        // 标签栏：全栈总览 / 工具库 / 接入原则
-        LinearLayout tabBar = new LinearLayout(host);
-        tabBar.setOrientation(HORIZONTAL);
-        tabBar.setGravity(Gravity.CENTER_VERTICAL);
-        tabBar.setBackgroundColor(COLOR_BG);
-        tabBar.setPadding(dp(4), 0, dp(4), 0);
+        // ---------- 主体：左侧分类栏 + 右侧内容列 ----------
+        LinearLayout body = new LinearLayout(host);
+        body.setOrientation(HORIZONTAL);
 
-        String[] names = {"全栈总览", "工具库", "接入原则"};
-        for (int i = 0; i < names.length; i++) {
-            final int idx = i;
-            LinearLayout tab = new LinearLayout(host);
-            tab.setOrientation(VERTICAL);
-            tab.setGravity(Gravity.CENTER);
-            tab.setPadding(dp(12), 0, dp(12), 0);
-            tab.setOnClickListener(v -> selectTab(idx));
-            TextView tabTitle = tv(names[i], 11.5f, COLOR_SUB);
-            tabTitle.setSingleLine(true);
-            tabTitle.setGravity(Gravity.CENTER);
-            tab.addView(tabTitle, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f));
-            View underline = new View(host);
-            underline.setBackgroundColor(0xFF007ACC);
-            tab.addView(underline, new LayoutParams(LayoutParams.MATCH_PARENT, dp(2)));
-            tabTitles[i] = tabTitle;
-            tabUnderlines[i] = underline;
-            tabBar.addView(tab, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1f));
-        }
+        ScrollView railScroll = new ScrollView(host);
+        railScroll.setBackgroundColor(0xFF202020);
+        railScroll.setVerticalScrollBarEnabled(false);
+        LinearLayout railBox = new LinearLayout(host);
+        railBox.setOrientation(VERTICAL);
+        railBox.setPadding(0, dp(3), 0, dp(3));
+        railScroll.addView(railBox, new ScrollView.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        buildRail(railBox);
+        body.addView(railScroll, new LinearLayout.LayoutParams(dp(62), LayoutParams.MATCH_PARENT));
 
-        TextView refresh = tv("刷新", 10, 0xFFCCCCCC);
-        refresh.setPadding(dp(8), dp(4), dp(8), dp(4));
-        refresh.setBackground(bg(COLOR_BTN, 2, 0, 0));
-        refresh.setOnClickListener(v -> startProbe());
-        tabBar.addView(refresh, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-        addView(tabBar, new LayoutParams(LayoutParams.MATCH_PARENT, dp(36)));
+        View railLine = new View(host);
+        railLine.setBackgroundColor(0xFF303030);
+        body.addView(railLine, new LinearLayout.LayoutParams(dp(1), LayoutParams.MATCH_PARENT));
 
-        View tabLine = new View(host);
-        tabLine.setBackgroundColor(COLOR_BORDER);
-        addView(tabLine, new LayoutParams(LayoutParams.MATCH_PARENT, dp(1)));
+        LinearLayout right = new LinearLayout(host);
+        right.setOrientation(VERTICAL);
+        right.setBackgroundColor(COLOR_BG);
 
-        // 状态摘要条
-        LinearLayout toolbar = new LinearLayout(host);
-        toolbar.setOrientation(HORIZONTAL);
-        toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        toolbar.setBackgroundColor(0xFF181818);
-        toolbar.setPadding(dp(10), dp(4), dp(8), dp(4));
-
-        summaryView = tv("", 10, 0xFF9CDCFE);
-        summaryView.setSingleLine(true);
-        summaryView.setEllipsize(TextUtils.TruncateAt.END);
-        toolbar.addView(summaryView, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView check = tv("检查", 10, COLOR_TEXT);
-        check.setPadding(dp(8), dp(4), dp(8), dp(4));
-        check.setBackground(bg(COLOR_BTN, 2, 0, 0));
-        check.setOnClickListener(v -> startProbe());
-        LinearLayout.LayoutParams clp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        clp.leftMargin = dp(4);
-        toolbar.addView(check, clp);
-
-        TextView env = tv("配置环境", 10, 0xFFFFFFFF);
-        env.setPadding(dp(8), dp(4), dp(8), dp(4));
-        env.setBackground(bg(COLOR_ACCENT, 2, 0, 0));
-        env.setOnClickListener(v -> openMain("open_toolchain"));
-        LinearLayout.LayoutParams elp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        elp.leftMargin = dp(4);
-        toolbar.addView(env, elp);
-        addView(toolbar, new LayoutParams(LayoutParams.MATCH_PARENT, dp(32)));
-
-        // 工具库顶部搜索与分类筛选（仅工具库标签显示）
-        toolsHeader = buildToolsHeader();
-        toolsHeader.setVisibility(GONE);
-        addView(toolsHeader, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-
-        scroll = new ScrollView(host);
-        scroll.setFillViewport(true);
-        scroll.setBackgroundColor(COLOR_BG);
-        scroll.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
-            if (activeTab == 0 || activeTab == 1 || activeTab == 2) FullStackPanelView.this.scrollY = scrollY;
-        });
-        contentBox = new LinearLayout(host);
-        contentBox.setOrientation(VERTICAL);
-        scroll.addView(contentBox, new ScrollView.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f));
-    }
-
-    private LinearLayout buildToolsHeader() {
-        LinearLayout box = new LinearLayout(host);
-        box.setOrientation(VERTICAL);
-        box.setBackgroundColor(0xFF1B1B1B);
-        box.setPadding(dp(10), dp(6), dp(10), dp(4));
-
+        // 搜索框：始终显示在右侧顶部；一旦输入自动切到“全部”并实时过滤
+        LinearLayout searchBox = new LinearLayout(host);
+        searchBox.setOrientation(HORIZONTAL);
+        searchBox.setGravity(Gravity.CENTER_VERTICAL);
+        searchBox.setBackgroundColor(COLOR_PANEL);
+        searchBox.setPadding(dp(6), dp(4), dp(6), dp(4));
         toolSearch = new EditText(host);
         toolSearch.setSingleLine(true);
-        toolSearch.setHint("搜索工具名称、命令、分类或协议…");
+        toolSearch.setHint("搜索 127 项工具 / 命令 / 分类…");
         toolSearch.setHintTextColor(COLOR_MUTED);
         toolSearch.setTextColor(COLOR_TEXT);
-        toolSearch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        toolSearch.setPadding(dp(10), dp(6), dp(10), dp(6));
+        toolSearch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        toolSearch.setPadding(dp(8), dp(4), dp(8), dp(4));
         toolSearch.setBackground(bg(0xFF3C3C3C, 2, 0xFF464646, 1));
         toolSearch.setInputType(InputType.TYPE_CLASS_TEXT);
+        toolSearch.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+                | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         toolSearch.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {
@@ -366,94 +329,180 @@ public class FullStackPanelView extends LinearLayout {
 
             @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (suppressSearch) return;
                 toolQuery = s == null ? "" : s.toString().trim();
-                if (activeTab == 1) renderToolList();
+                if (!isToolKey(currentKey)) {
+                    currentKey = KEY_ALL;
+                    activeTab = 1;
+                    updateRailStyles();
+                }
+                scrollY = 0;
+                renderCurrent();
             }
 
             @Override
             public void afterTextChanged(Editable s) {
             }
         });
-        box.addView(toolSearch, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        searchBox.addView(toolSearch, new LayoutParams(LayoutParams.MATCH_PARENT, dp(28)));
+        right.addView(searchBox, new LayoutParams(LayoutParams.MATCH_PARENT, dp(36)));
 
-        HorizontalScrollView hsv = new HorizontalScrollView(host);
-        hsv.setHorizontalScrollBarEnabled(false);
-        hsv.setPadding(0, dp(5), 0, 0);
-        categoryChipRow = new LinearLayout(host);
-        categoryChipRow.setOrientation(HORIZONTAL);
-        hsv.addView(categoryChipRow, new HorizontalScrollView.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-        buildCategoryChips();
-        box.addView(hsv, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        View searchLine = new View(host);
+        searchLine.setBackgroundColor(COLOR_BORDER);
+        right.addView(searchLine, new LayoutParams(LayoutParams.MATCH_PARENT, dp(1)));
 
-        View line = new View(host);
-        line.setBackgroundColor(COLOR_BORDER);
-        box.addView(line, new LayoutParams(LayoutParams.MATCH_PARENT, dp(1)));
-        return box;
+        contentScroll = new ScrollView(host);
+        contentScroll.setFillViewport(true);
+        contentScroll.setBackgroundColor(COLOR_BG);
+        contentScroll.setVerticalScrollBarEnabled(false);
+        contentScroll.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
+            FullStackPanelView.this.scrollY = scrollY;
+        });
+        contentBox = new LinearLayout(host);
+        contentBox.setOrientation(VERTICAL);
+        contentScroll.addView(contentBox, new ScrollView.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        right.addView(contentScroll, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f));
+
+        body.addView(right, new LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f));
+        addView(body, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f));
     }
 
-    private void buildCategoryChips() {
-        categoryChipRow.removeAllViews();
-        categoryChipViews.clear();
-        categoryNames.clear();
-        categoryNames.add(CATEGORY_ALL);
+    private void buildRail(LinearLayout railBox) {
+        railKeys.clear();
+        railItems.clear();
+        railTitleViews.clear();
+        railCountViews.clear();
+        railBars.clear();
+        railColors.clear();
+
+        railKeys.add(KEY_OVERVIEW);
+        railKeys.add(KEY_ALL);
         for (Tool t : tools) {
-            if (!categoryNames.contains(t.category)) categoryNames.add(t.category);
+            if (!railKeys.contains(t.category)) railKeys.add(t.category);
         }
-        for (String name : categoryNames) {
-            TextView chip = tv(name, 10, COLOR_SUB);
-            chip.setSingleLine(true);
-            chip.setGravity(Gravity.CENTER);
-            chip.setPadding(dp(10), dp(4), dp(10), dp(4));
-            chip.setOnClickListener(v -> {
-                toolCategory = name;
-                updateCategoryChipStyles();
-                renderToolList();
-            });
-            LinearLayout.LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-            lp.rightMargin = dp(6);
-            categoryChipRow.addView(chip, lp);
-            categoryChipViews.add(chip);
+        railKeys.add(KEY_PRINCIPLES);
+
+        for (int i = 0; i < railKeys.size(); i++) {
+            final String key = railKeys.get(i);
+            LinearLayout item = new LinearLayout(host);
+            item.setOrientation(HORIZONTAL);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setMinimumHeight(dp(34));
+            item.setPadding(0, 0, 0, 0);
+            item.setOnClickListener(v -> selectRail(key));
+
+            View bar = new View(host);
+            bar.setBackgroundColor(0x00000000);
+            item.addView(bar, new LayoutParams(dp(2), LayoutParams.MATCH_PARENT));
+
+            LinearLayout texts = new LinearLayout(host);
+            texts.setOrientation(VERTICAL);
+            texts.setGravity(Gravity.CENTER_HORIZONTAL);
+            texts.setPadding(0, dp(4), 0, dp(4));
+            TextView label = tv(railLabel(key), 10.5f, COLOR_SUB);
+            label.setSingleLine(true);
+            label.setGravity(Gravity.CENTER);
+            texts.addView(label);
+            TextView count = tv(railCount(key), 8f, COLOR_MUTED);
+            count.setSingleLine(true);
+            count.setGravity(Gravity.CENTER);
+            texts.addView(count);
+            item.addView(texts, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+
+            railBox.addView(item, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+            railItems.add(item);
+            railTitleViews.add(label);
+            railCountViews.add(count);
+            railBars.add(bar);
+            railColors.add(railColor(key));
         }
-        updateCategoryChipStyles();
+        updateRailStyles();
     }
 
-    private void updateCategoryChipStyles() {
-        for (int i = 0; i < categoryChipViews.size(); i++) {
-            boolean selected = categoryNames.get(i).equals(toolCategory);
-            TextView chip = categoryChipViews.get(i);
-            chip.setTextColor(selected ? 0xFFFFFFFF : COLOR_SUB);
-            chip.setTypeface(Typeface.create(Typeface.DEFAULT, selected ? Typeface.BOLD : Typeface.NORMAL));
-            chip.setBackground(selected ? bg(COLOR_ACCENT, 2, 0, 0) : bg(0xFF2D2D30, 2, COLOR_BORDER, 1));
+    private String railLabel(String key) {
+        if (KEY_OVERVIEW.equals(key)) return "总览";
+        if (KEY_ALL.equals(key)) return "全部";
+        if (KEY_PRINCIPLES.equals(key)) return "原则";
+        return key;
+    }
+
+    private String railCount(String key) {
+        if (KEY_OVERVIEW.equals(key)) return "8 步";
+        if (KEY_ALL.equals(key)) return String.valueOf(tools.size());
+        if (KEY_PRINCIPLES.equals(key)) return "说明";
+        return String.valueOf(countInCategory(key));
+    }
+
+    private int countInCategory(String cat) {
+        int n = 0;
+        for (Tool t : tools) if (cat.equals(t.category)) n++;
+        return n;
+    }
+
+    private int railColor(String key) {
+        if (KEY_OVERVIEW.equals(key)) return COLOR_BLUE;
+        if (KEY_ALL.equals(key)) return COLOR_CYAN;
+        if (KEY_PRINCIPLES.equals(key)) return COLOR_PINK;
+        for (Tool t : tools) if (key.equals(t.category)) return t.color;
+        return COLOR_BLUE;
+    }
+
+    private boolean isToolKey(String key) {
+        return KEY_ALL.equals(key) || (!KEY_OVERVIEW.equals(key) && !KEY_PRINCIPLES.equals(key) && railKeys.contains(key));
+    }
+
+    private void updateRailStyles() {
+        for (int i = 0; i < railKeys.size(); i++) {
+            boolean selected = railKeys.get(i).equals(currentKey);
+            LinearLayout item = railItems.get(i);
+            TextView label = railTitleViews.get(i);
+            TextView count = railCountViews.get(i);
+            View bar = railBars.get(i);
+            int accent = railColors.get(i);
+            item.setBackgroundColor(selected ? 0xFF2D2D30 : 0x00000000);
+            label.setTextColor(selected ? 0xFFFFFFFF : COLOR_SUB);
+            label.setTypeface(Typeface.create(Typeface.DEFAULT, selected ? Typeface.BOLD : Typeface.NORMAL));
+            count.setTextColor(selected ? accent : 0xFF6F6F6F);
+            bar.setBackgroundColor(selected ? accent : 0x00000000);
         }
     }
 
-    private void renderTab() {
+    private void selectRail(String key) {
+        if (key == null) key = KEY_OVERVIEW;
+        currentKey = key;
+        activeTab = KEY_OVERVIEW.equals(key) ? 0 : (KEY_PRINCIPLES.equals(key) ? 2 : 1);
+        // 切换分类时清空搜索框，避免“搜索条件把分类里的工具全部过滤掉”的困惑。
+        if (!toolQuery.isEmpty()) {
+            suppressSearch = true;
+            if (toolSearch != null) toolSearch.setText("");
+            suppressSearch = false;
+            toolQuery = "";
+        }
+        scrollY = 0;
+        updateRailStyles();
+        renderCurrent();
+        if (contentScroll != null) contentScroll.post(() -> contentScroll.scrollTo(0, 0));
+    }
+
+    private void renderCurrent() {
         if (contentBox == null) return;
         contentBox.removeAllViews();
-        if (toolsHeader != null) toolsHeader.setVisibility(activeTab == 1 ? View.VISIBLE : View.GONE);
-        for (int i = 0; i < 3; i++) {
-            boolean active = (i == activeTab);
-            tabTitles[i].setTextColor(active ? 0xFFFFFFFF : COLOR_SUB);
-            tabTitles[i].setTypeface(Typeface.create(Typeface.DEFAULT, active ? Typeface.BOLD : Typeface.NORMAL));
-            tabUnderlines[i].setBackgroundColor(active ? 0xFF007ACC : 0x00000000);
-        }
-        if (activeTab == 0) renderPipelineTab();
-        else if (activeTab == 1) renderToolsTab();
-        else renderPrinciplesTab();
-        if (scroll != null) scroll.post(() -> scroll.scrollTo(0, scrollY));
+        if (KEY_OVERVIEW.equals(currentKey)) renderOverview();
+        else if (KEY_PRINCIPLES.equals(currentKey)) renderPrinciples();
+        else renderToolsList();
     }
 
-    private void addSeparator() {
+    private void addDivider() {
         View line = new View(host);
         line.setBackgroundColor(0xFF2D2D30);
         contentBox.addView(line, new LayoutParams(LayoutParams.MATCH_PARENT, dp(1)));
     }
 
     private TextView flatButton(String text, boolean primary, Runnable action) {
-        TextView b = tv(text, 10.5f, primary ? 0xFFFFFFFF : COLOR_TEXT);
+        TextView b = tv(text, 10f, primary ? 0xFFFFFFFF : COLOR_TEXT);
         b.setGravity(Gravity.CENTER);
         b.setSingleLine(true);
-        b.setPadding(dp(9), dp(4), dp(9), dp(4));
+        b.setPadding(dp(8), dp(4), dp(8), dp(4));
         b.setBackground(primary ? bg(COLOR_ACCENT, 2, 0, 0) : bg(COLOR_BTN, 2, 0, 0));
         b.setOnClickListener(v -> {
             try {
@@ -469,56 +518,56 @@ public class FullStackPanelView extends LinearLayout {
         LinearLayout row = new LinearLayout(host);
         row.setOrientation(HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(10), dp(7), dp(10), dp(4));
-        TextView left = tv(title, 11, COLOR_SUB);
+        row.setPadding(dp(8), dp(7), dp(8), dp(3));
+        TextView left = tv(title, 10.5f, COLOR_SUB);
         left.setTypeface(Typeface.DEFAULT_BOLD);
         row.addView(left, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
         if (trailing != null) {
-            TextView right = tv(trailing, 9.5f, COLOR_MUTED);
+            TextView right = tv(trailing, 8.5f, COLOR_MUTED);
             right.setSingleLine(true);
             row.addView(right);
         }
         contentBox.addView(row);
     }
 
-    // ================================================================ 标签页：总览
+    // ================================================================ 总览（紧凑版）
 
-    private void renderPipelineTab() {
-        // 关键指标：2×2 等宽信息格
-        LinearLayout kpiRow1 = new LinearLayout(host);
-        kpiRow1.setOrientation(HORIZONTAL);
-        kpiRow1.setPadding(dp(10), dp(8), dp(10), 0);
-        kpiRow1.addView(kpiCell("8", "流水线步骤", COLOR_BLUE));
-        kpiRow1.addView(kpiCell(String.valueOf(tools.size()), "工具库条目", COLOR_CYAN));
-        contentBox.addView(kpiRow1, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+    private void renderOverview() {
+        // 单行指标条，代替原来的 2×2 大卡片
+        LinearLayout kpi = new LinearLayout(host);
+        kpi.setOrientation(HORIZONTAL);
+        kpi.setPadding(dp(6), dp(6), dp(6), dp(2));
+        kpi.addView(compactStat(String.valueOf(tools.size()), "工具", COLOR_CYAN));
+        kpi.addView(compactStat("8", "步骤", COLOR_BLUE));
+        kpi.addView(compactStat(String.valueOf(readyExternalCount()), "外部就绪", COLOR_GREEN));
+        kpi.addView(compactStat(String.valueOf(installedAppCount()), "应用", COLOR_ORANGE));
+        contentBox.addView(kpi, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
-        LinearLayout kpiRow2 = new LinearLayout(host);
-        kpiRow2.setOrientation(HORIZONTAL);
-        kpiRow2.setPadding(dp(10), dp(4), dp(10), dp(4));
-        kpiRow2.addView(kpiCell(String.valueOf(readyExternalCount()), "外部工具就绪", COLOR_GREEN));
-        kpiRow2.addView(kpiCell(String.valueOf(installedAppCount()), "已安装应用", COLOR_ORANGE));
-        contentBox.addView(kpiRow2, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        addSeparator();
+        summaryView = tv(summaryText(), 8.5f, COLOR_MUTED);
+        summaryView.setSingleLine(true);
+        summaryView.setEllipsize(TextUtils.TruncateAt.END);
+        summaryView.setPadding(dp(9), dp(1), dp(8), dp(4));
+        contentBox.addView(summaryView);
+        addDivider();
 
-        addSectionTitle("快捷入口", "田字格 · 一键直达");
-        // 2×2 等宽快捷田字格
-        LinearLayout quick = new LinearLayout(host);
-        quick.setOrientation(VERTICAL);
-        quick.setPadding(dp(10), dp(4), dp(10), dp(6));
-        LinearLayout row1 = new LinearLayout(host);
-        row1.setOrientation(HORIZONTAL);
-        addQuickTile(row1, "AI", "AI 工作区", "内置 Agent · 模型配置", COLOR_PURPLE, () -> openMain("open_ai"));
-        addQuickTile(row1, "RE", "逆向工作室", "APK 解析 · 重打包签名", COLOR_ORANGE, this::openReverse);
-        quick.addView(row1, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        LinearLayout row2 = new LinearLayout(host);
-        row2.setOrientation(HORIZONTAL);
-        addQuickTile(row2, "ENV", "语言环境", "Clang / Python / Node / JDK", COLOR_CYAN, () -> openMain("open_toolchain"));
-        addQuickTile(row2, "B站", "B站投稿", "打开创作中心上传成片", COLOR_PINK, () -> openWeb("https://member.bilibili.com/platform/upload/video/frame"));
-        quick.addView(row2, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        contentBox.addView(quick, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        addSeparator();
+        // 快捷入口：横向滚动药丸，替代占空间的 2×2 田字格
+        addSectionTitle("快捷入口", "横向滑动");
+        HorizontalScrollView hsv = new HorizontalScrollView(host);
+        hsv.setHorizontalScrollBarEnabled(false);
+        LinearLayout quickRow = new LinearLayout(host);
+        quickRow.setOrientation(HORIZONTAL);
+        quickRow.setPadding(dp(6), dp(2), dp(6), dp(5));
+        addQuickPill(quickRow, "AI 工作区", COLOR_PURPLE, () -> openMain("open_ai"));
+        addQuickPill(quickRow, "逆向工作室", COLOR_ORANGE, this::openReverse);
+        addQuickPill(quickRow, "语言环境", COLOR_CYAN, () -> openMain("open_toolchain"));
+        addQuickPill(quickRow, "终端", COLOR_GREEN, () -> openMain("open_terminal"));
+        addQuickPill(quickRow, "Git 状态", COLOR_GREEN, () -> openMain("open_git_status"));
+        addQuickPill(quickRow, "B站投稿", COLOR_PINK, () -> openWeb("https://member.bilibili.com/platform/upload/video/frame"));
+        hsv.addView(quickRow, new HorizontalScrollView.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        contentBox.addView(hsv, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        addDivider();
 
-        addSectionTitle("全栈流水线 · 从初学到发布", "8 步 · 每一步都有入口");
+        addSectionTitle("全栈流水线", "点按钮直达");
         addFlowRow("01", "学习与认知", "学习路线、示例工作区、Git 入门与安全基础", COLOR_BLUE,
                 new String[]{"学习路线", "示例工作区", "Git 中文书"},
                 new Runnable[]{this::showLearningDialog, () -> openMain("open_sample"),
@@ -537,10 +586,10 @@ public class FullStackPanelView extends LinearLayout {
         addFlowRow("05", "录制与音频", "系统录音机、相机录像、视频库，素材直接进相册", COLOR_YELLOW,
                 new String[]{"录音", "相机录像", "系统视频库"},
                 new Runnable[]{this::openRecorder, this::openCameraVideo, this::openGallery});
-        addFlowRow("06", "剪辑与音频处理", "剪映/CapCut、FFmpeg、yt-dlp、Audacity、OBS 等适配入口", COLOR_GREEN,
-                new String[]{"打开剪映", "选片分享/剪辑", "FFmpeg 适配"},
-                new Runnable[]{() -> openAppByTool(findTool("jianying")), this::pickVideoThenShare,
-                        () -> showToolDialog(findTool("ffmpeg"))});
+        addFlowRow("06", "剪辑与音频处理", "内置 FFmpeg 一键安装、选片分享、剪辑应用直连", COLOR_GREEN,
+                new String[]{"FFmpeg 一键装", "选片分享/剪辑", "打开剪映"},
+                new Runnable[]{() -> installTool(findTool("ffmpeg")), this::pickVideoThenShare,
+                        () -> openAppByTool(findTool("jianying"))});
         addFlowRow("07", "AI 模型与 Agent", "内置 AI 工作区；OpenAI 兼容端点与 Ollama / llama.cpp / Whisper 适配", COLOR_PURPLE,
                 new String[]{"AI 工作区", "配置模型", "模型说明"},
                 new Runnable[]{() -> openMain("open_ai"), () -> openMain("open_ai_config"), this::showModelHelp});
@@ -551,114 +600,100 @@ public class FullStackPanelView extends LinearLayout {
                         this::pickVideoThenShare});
     }
 
-    private LinearLayout kpiCell(String number, String label, int color) {
+    private LinearLayout compactStat(String number, String label, int color) {
         LinearLayout cell = new LinearLayout(host);
-        cell.setOrientation(VERTICAL);
-        cell.setPadding(dp(10), dp(6), dp(10), dp(6));
+        cell.setOrientation(HORIZONTAL);
+        cell.setGravity(Gravity.CENTER_VERTICAL);
+        cell.setPadding(dp(5), dp(4), dp(4), dp(4));
         cell.setBackground(bg(COLOR_PANEL, 2, COLOR_BORDER, 1));
-        TextView n = tv(number, 16, color);
+        TextView n = tv(number, 12.5f, color);
         n.setTypeface(Typeface.DEFAULT_BOLD);
         cell.addView(n);
-        TextView l = tv(label, 9.5f, COLOR_MUTED);
-        cell.addView(l);
+        TextView l = tv(label, 8.5f, COLOR_MUTED);
+        l.setSingleLine(true);
+        LayoutParams llp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        llp.leftMargin = dp(3);
+        cell.addView(l, llp);
         LinearLayout.LayoutParams lp = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
-        lp.setMargins(dp(3), dp(3), dp(3), dp(3));
+        lp.setMargins(dp(2), dp(1), dp(2), dp(1));
         cell.setLayoutParams(lp);
         return cell;
     }
 
-    private void addQuickTile(LinearLayout row, String badge, String title, String sub, int color, Runnable action) {
-        LinearLayout tile = new LinearLayout(host);
-        tile.setOrientation(HORIZONTAL);
-        tile.setGravity(Gravity.CENTER_VERTICAL);
-        tile.setPadding(dp(8), dp(7), dp(8), dp(7));
-        tile.setBackground(bg(COLOR_PANEL, 2, COLOR_BORDER, 1));
-        tile.setOnClickListener(v -> {
+    private void addQuickPill(LinearLayout row, String text, int color, Runnable action) {
+        TextView pill = tv(text, 10f, COLOR_TEXT);
+        pill.setSingleLine(true);
+        pill.setGravity(Gravity.CENTER);
+        pill.setPadding(dp(9), dp(5), dp(9), dp(5));
+        pill.setBackground(bg(COLOR_PANEL, 12, color, 1));
+        pill.setOnClickListener(v -> {
             try {
                 action.run();
             } catch (Throwable e) {
                 toast("操作失败：" + msg(e));
             }
         });
-
-        TextView badgeView = tv(badge, 9.5f, color);
-        badgeView.setTypeface(Typeface.DEFAULT_BOLD);
-        badgeView.setGravity(Gravity.CENTER);
-        badgeView.setSingleLine(true);
-        badgeView.setBackground(bg(0xFF1E1E1E, 2, color, 1));
-        badgeView.setPadding(dp(3), dp(3), dp(3), dp(3));
-        tile.addView(badgeView, new LayoutParams(dp(32), dp(26)));
-
-        LinearLayout texts = new LinearLayout(host);
-        texts.setOrientation(VERTICAL);
-        texts.setPadding(dp(8), 0, 0, 0);
-        TextView t = tv(title, 12, COLOR_TEXT);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setSingleLine(true);
-        texts.addView(t);
-        TextView s = tv(sub, 9.5f, COLOR_MUTED);
-        s.setSingleLine(true);
-        s.setEllipsize(TextUtils.TruncateAt.END);
-        texts.addView(s);
-        tile.addView(texts, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
-
-        LinearLayout.LayoutParams lp = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
-        lp.setMargins(dp(3), dp(3), dp(3), dp(3));
-        row.addView(tile, lp);
+        LinearLayout.LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = dp(6);
+        row.addView(pill, lp);
     }
 
     private void addFlowRow(String no, String title, String desc, int color,
                             String[] btnTexts, Runnable[] actions) {
         LinearLayout row = new LinearLayout(host);
         row.setOrientation(VERTICAL);
-        row.setPadding(dp(10), dp(7), dp(10), dp(7));
+        row.setPadding(dp(8), dp(5), dp(8), dp(6));
 
         LinearLayout head = new LinearLayout(host);
         head.setOrientation(HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView num = tv(no, 10.5f, color);
+        TextView num = tv(no, 9.5f, color);
         num.setTypeface(Typeface.DEFAULT_BOLD);
         num.setGravity(Gravity.CENTER);
         num.setPadding(dp(4), dp(1), dp(4), dp(1));
         num.setBackground(bg(0xFF2D2D30, 2, 0, 0));
         head.addView(num);
-        TextView tt = tv(title, 12.5f, COLOR_TEXT);
+        TextView tt = tv(title, 12f, COLOR_TEXT);
         tt.setTypeface(Typeface.DEFAULT_BOLD);
+        tt.setSingleLine(true);
         LayoutParams tlp = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
-        tlp.leftMargin = dp(8);
+        tlp.leftMargin = dp(6);
         head.addView(tt, tlp);
+        if (btnTexts.length > 0 && actions.length > 0) {
+            head.addView(flatButton(btnTexts[0], true, actions[0]));
+        }
         row.addView(head);
 
-        TextView d = tv(desc, 10.5f, COLOR_SUB);
+        TextView d = tv(desc, 9.5f, COLOR_SUB);
         d.setMaxLines(1);
         d.setEllipsize(TextUtils.TruncateAt.END);
-        d.setPadding(dp(2), dp(3), 0, dp(5));
+        d.setPadding(dp(1), dp(3), 0, 0);
         row.addView(d);
 
-        LinearLayout btns = new LinearLayout(host);
-        btns.setOrientation(HORIZONTAL);
-        for (int i = 0; i < btnTexts.length && i < actions.length; i++) {
-            TextView b = flatButton(btnTexts[i], i == 0, actions[i]);
-            LayoutParams blp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-            if (i > 0) blp.leftMargin = dp(6);
-            btns.addView(b, blp);
+        if (btnTexts.length > 1) {
+            LinearLayout btns = new LinearLayout(host);
+            btns.setOrientation(HORIZONTAL);
+            btns.setPadding(0, dp(3), 0, 0);
+            for (int i = 1; i < btnTexts.length && i < actions.length; i++) {
+                TextView b = flatButton(btnTexts[i], false, actions[i]);
+                LayoutParams blp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+                if (i > 1) blp.leftMargin = dp(5);
+                btns.addView(b, blp);
+            }
+            row.addView(btns);
         }
-        row.addView(btns);
         contentBox.addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        addSeparator();
+        addDivider();
     }
 
-    // ================================================================ 标签页：工具库
-
-    private void renderToolsTab() {
-        renderToolList();
-    }
+    // ================================================================ 工具库（单列高密度）
 
     private List<Tool> filteredTools() {
         List<Tool> list = new ArrayList<>();
         String q = toolQuery == null ? "" : toolQuery.toLowerCase();
+        boolean catFilter = isToolKey(currentKey) && !KEY_ALL.equals(currentKey);
         for (Tool t : tools) {
-            if (!CATEGORY_ALL.equals(toolCategory) && !t.category.equals(toolCategory)) continue;
+            if (catFilter && !t.category.equals(currentKey)) continue;
             if (!q.isEmpty()) {
                 StringBuilder hay = new StringBuilder();
                 hay.append(t.name).append(' ').append(t.id).append(' ').append(t.category).append(' ')
@@ -671,164 +706,156 @@ public class FullStackPanelView extends LinearLayout {
         return list;
     }
 
-    private void renderToolList() {
+    private void renderToolsList() {
         if (contentBox == null) return;
-        // 只重建内容区，不销毁搜索框与分类条，保持输入焦点和软键盘
-        contentBox.removeAllViews();
         List<Tool> list = filteredTools();
         int ready = 0;
         for (Tool t : list) if (isToolReady(t)) ready++;
-        String summary = "共 " + list.size() + " 项 · 就绪 " + ready + " 项"
-                + (CATEGORY_ALL.equals(toolCategory) ? "" : " · " + toolCategory)
-                + (toolQuery == null || toolQuery.isEmpty() ? "" : " · 搜索“" + toolQuery + "”");
-        TextView hint = tv(summary + "\n点击任一工具查看适配方式、协议与配置；探测只读，不会自动安装或上传文件。", 10, COLOR_MUTED);
-        hint.setLineSpacing(dp(2), 1.0f);
-        hint.setPadding(dp(10), dp(7), dp(10), dp(6));
+        String head = (KEY_ALL.equals(currentKey) ? "全部工具" : currentKey) + " · " + list.size() + " 项"
+                + (toolQuery == null || toolQuery.isEmpty() ? "" : " · 搜索“" + toolQuery + "”")
+                + " · 就绪 " + ready;
+        TextView hint = tv(head + "\n点击直接运行 · 长按查看详情 / 配置 / 一键安装", 9f, COLOR_MUTED);
+        hint.setLineSpacing(dp(1), 1.0f);
+        hint.setPadding(dp(8), dp(5), dp(8), dp(4));
         contentBox.addView(hint);
-        addSeparator();
+        addDivider();
         if (list.isEmpty()) {
-            TextView empty = tv("没有匹配的工具，试试清空搜索或切换分类。", 12, COLOR_SUB);
+            TextView empty = tv("没有匹配的工具，试试清空搜索或切换左侧分类。", 11f, COLOR_SUB);
             empty.setGravity(Gravity.CENTER);
-            empty.setPadding(dp(16), dp(28), dp(16), dp(28));
+            empty.setPadding(dp(16), dp(26), dp(16), dp(26));
             contentBox.addView(empty);
             return;
         }
-        for (int i = 0; i < list.size(); i += 2) {
-            LinearLayout row = new LinearLayout(host);
-            row.setOrientation(HORIZONTAL);
-            row.setPadding(dp(7), dp(3), dp(7), dp(3));
-            row.addView(toolTile(list.get(i)));
-            if (i + 1 < list.size()) row.addView(toolTile(list.get(i + 1)));
-            else row.addView(new View(host), tileLayoutParams());
-            contentBox.addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        for (Tool t : list) {
+            contentBox.addView(compactToolRow(t));
+            addDivider();
         }
         View bottom = new View(host);
-        bottom.setMinimumHeight(dp(10));
-        contentBox.addView(bottom, new LayoutParams(LayoutParams.MATCH_PARENT, dp(10)));
+        contentBox.addView(bottom, new LayoutParams(LayoutParams.MATCH_PARENT, dp(8)));
     }
 
-    private LinearLayout.LayoutParams tileLayoutParams() {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
-        lp.setMargins(dp(3), dp(3), dp(3), dp(3));
-        return lp;
-    }
+    private LinearLayout compactToolRow(Tool t) {
+        boolean ready = isToolReady(t);
+        LinearLayout row = new LinearLayout(host);
+        row.setOrientation(HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(36));
+        row.setPadding(dp(8), 0, dp(6), 0);
 
-    private LinearLayout toolTile(Tool t) {
-        LinearLayout tile = new LinearLayout(host);
-        tile.setOrientation(VERTICAL);
-        tile.setPadding(dp(8), dp(6), dp(8), dp(6));
-        tile.setMinimumHeight(dp(50));
-        tile.setBackground(bg(COLOR_PANEL, 2, COLOR_BORDER, 1));
-        tile.setOnClickListener(v -> showToolDialog(t));
-
-        LinearLayout top = new LinearLayout(host);
-        top.setOrientation(HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
         View bar = new View(host);
         bar.setBackgroundColor(t.color);
-        top.addView(bar, new LayoutParams(dp(2), dp(12)));
+        row.addView(bar, new LayoutParams(dp(2), dp(14)));
 
         TextView name = tv(t.name, 11.5f, COLOR_TEXT);
         name.setTypeface(Typeface.DEFAULT_BOLD);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams nlp = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
-        nlp.leftMargin = dp(5);
-        top.addView(name, nlp);
+        LayoutParams nlp = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
+        nlp.leftMargin = dp(6);
+        row.addView(name, nlp);
 
-        TextView dot = tv(isToolReady(t) ? "●" : "○", 9, isToolReady(t) ? COLOR_GREEN : COLOR_MUTED);
-        dot.setSingleLine(true);
-        top.addView(dot);
-        tile.addView(top);
+        String st = rowStatus(t);
+        TextView status = tv(st, 8.5f, ready ? COLOR_GREEN : COLOR_MUTED);
+        status.setSingleLine(true);
+        status.setMaxWidth(dp(92));
+        status.setEllipsize(TextUtils.TruncateAt.END);
+        LayoutParams stlp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        stlp.leftMargin = dp(4);
+        row.addView(status, stlp);
 
-        String meta = t.category + " · " + typeShort(t.type) + (t.license != null && !t.license.isEmpty() ? " · " + t.license : "");
-        TextView sub = tv(meta, 9f, COLOR_MUTED);
-        sub.setSingleLine(true);
-        sub.setEllipsize(TextUtils.TruncateAt.END);
-        sub.setPadding(dp(7), dp(2), 0, 0);
-        tile.addView(sub);
+        TextView arrow = tv("›", 13, 0xFF6A6A6A);
+        arrow.setPadding(dp(5), 0, 0, 0);
+        row.addView(arrow);
 
-        tile.setLayoutParams(tileLayoutParams());
-        return tile;
+        row.setOnClickListener(v -> onToolPrimaryClick(t));
+        row.setOnLongClickListener(v -> {
+            showToolDialog(t);
+            return true;
+        });
+        return row;
     }
 
-    private String typeShort(String type) {
-        if ("internal".equals(type)) return "内置";
-        if ("toolchain".equals(type)) return "工具链";
-        if ("bin".equals(type)) return "CLI/桌面";
-        if ("app".equals(type)) return "应用";
-        if ("web".equals(type)) return "网页";
-        return type;
+    private String rowStatus(Tool t) {
+        if ("internal".equals(t.type)) return "内置";
+        if ("web".equals(t.type)) return "打开";
+        if ("app".equals(t.type)) return isToolReady(t) ? "已安装" : "未安装";
+        if (isToolReady(t)) return "已就绪";
+        String st;
+        if ("toolchain".equals(t.type)) st = toolchainReady ? "未安装" : "待解压";
+        else st = "未配置";
+        return KEY_ALL.equals(currentKey) ? t.category + " · " + st : st;
     }
 
-    // ================================================================ 标签页：接入原则
+    /** 点击工具行：能直接干的就直接干，不再每次都弹“提示链接”。 */
+    private void onToolPrimaryClick(Tool t) {
+        if (t == null) return;
+        if ("internal".equals(t.type) || "web".equals(t.type)) {
+            performTool(t);
+        } else if ("app".equals(t.type)) {
+            if (isToolReady(t)) performTool(t);
+            else showToolDialog(t);
+        } else {
+            if (isToolReady(t)) performTool(t);
+            else showToolDialog(t);
+        }
+    }
 
-    private void renderPrinciplesTab() {
-        TextView intro = tv("统一入口，不重复造轮子；尊重授权，不捆绑未授权软件。", 12, COLOR_TEXT);
+    // ================================================================ 接入原则（紧凑版）
+
+    private void renderPrinciples() {
+        TextView intro = tv("统一入口，不重复造轮子；尊重授权，不捆绑未授权软件。", 11.5f, COLOR_TEXT);
         intro.setTypeface(Typeface.DEFAULT_BOLD);
-        intro.setPadding(dp(12), dp(10), dp(12), dp(4));
+        intro.setPadding(dp(9), dp(8), dp(9), dp(3));
         contentBox.addView(intro);
-        TextView introSub = tv("内置能力直接调用；外部 CLI 通过工具链 PATH 或自定义路径接入；桌面/移动应用通过 Android 标准 Intent 拉起；网页入口直达创作与学习平台。", 10.5f, COLOR_SUB);
-        introSub.setLineSpacing(dp(3), 1.0f);
-        introSub.setPadding(dp(12), 0, dp(12), dp(8));
+        TextView introSub = tv("内置能力直接调用；外部 CLI 可在应用内一键安装或配置路径；下载源统一走 GitHub 官方链接 + 加速镜像。", 9.5f, COLOR_SUB);
+        introSub.setLineSpacing(dp(2), 1.0f);
+        introSub.setPadding(dp(9), 0, dp(9), dp(6));
         contentBox.addView(introSub);
-        addSeparator();
+        addDivider();
 
         String[] lines = {
-                "开源与商业工具都尊重授权，不捆绑、不分发未授权软件。",
-                "内置工具直接调用，不重复实现同功能；外部工具可随时替换版本。",
-                "外部 CLI 通过工具链 PATH 或自定义可执行路径接入，状态来自本机只读探测。",
-                "剪映、CapCut、VLC、NewPipe、系统录音机、相机、视频库等通过 Android 标准 Intent 拉起。",
-                "FFmpeg、yt-dlp、JADX、Apktool、Ghidra、radare2、Frida、Audacity、OBS、GIMP、Inkscape、Blender 等仅做入口适配，不打包其本体。",
+                "v5.2.0 · 520 Edition：左侧分类栏 + 右侧单列工具列表，仿 Meteor Client ClickGUI，不再占用底部编辑空间。",
+                "点击工具直接执行主操作；长按查看详情、配置路径或一键安装，不把用户甩到外部网站。",
+                "CLI 工具优先在应用内调用内置工具链；缺失时提供“一键安装”（pkg / pip / npm）并在应用内显示结果。",
+                "所有内置下载源统一指向 GitHub 官方链接并拼接加速前缀（ghproxy / gh-proxy 等），失效自动切换。",
+                "FFmpeg、yt-dlp、JADX、Apktool、Ghidra、radare2、Frida、Audacity、OBS 等只做入口适配，不打包其本体。",
                 "IDA Pro 为商业桌面软件，Android 无官方版；仅提供可执行路径与远程入口配置。",
-                "Ollama、llama.cpp、Whisper、ComfyUI 等模型工具通过本机命令或 OpenAI 兼容端点接入，不内置大模型。",
-                "所有探测均为只读检查，不会在后台自动安装或上传任何文件。"
+                "剪映、CapCut、VLC、NewPipe、系统录音机、相机、视频库等通过 Android 标准 Intent 直接拉起。",
+                "所有环境探测均为只读检查，不会在后台自动上传任何文件。"
         };
         for (String line : lines) {
             LinearLayout row = new LinearLayout(host);
             row.setOrientation(HORIZONTAL);
-            row.setPadding(dp(10), dp(7), dp(10), dp(7));
-            TextView dot = tv("•", 11.5f, COLOR_BLUE);
-            dot.setPadding(0, 0, dp(6), 0);
+            row.setPadding(dp(8), dp(5), dp(8), dp(5));
+            TextView dot = tv("•", 10.5f, COLOR_BLUE);
+            dot.setPadding(0, 0, dp(5), 0);
             row.addView(dot);
-            TextView t = tv(line, 11, 0xFFB5B5B5);
-            t.setLineSpacing(dp(3), 1.0f);
+            TextView t = tv(line, 9.5f, 0xFFB5B5B5);
+            t.setLineSpacing(dp(2), 1.0f);
             row.addView(t, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
             contentBox.addView(row);
-            addSeparator();
+            addDivider();
         }
 
-        addSectionTitle("接入类型", "统一入口 · 可替换 · 只读探测");
-        String[][] types = {
-                {"内置", "随应用一体提供：编辑器、AI 工作区、逆向工作室、Termux 工具链"},
-                {"工具链", "Termux / proot 离线工具链中的真实编译器与命令行程序"},
-                {"CLI/桌面", "外部可执行文件，可填写绝对路径或工具链命令名；桌面 GUI 工具需在可运行环境部署"},
-                {"应用", "Android 已安装应用，通过包名探测与标准 Intent 拉起"},
-                {"网页", "浏览器直达发布、学习与项目主页"}
-        };
-        for (String[] tp : types) {
-            LinearLayout row = new LinearLayout(host);
-            row.setOrientation(HORIZONTAL);
-            row.setPadding(dp(10), dp(6), dp(10), dp(6));
-            TextView tag = tv(tp[0], 10, COLOR_BLUE);
-            tag.setTypeface(Typeface.DEFAULT_BOLD);
-            tag.setGravity(Gravity.CENTER);
-            tag.setPadding(dp(4), dp(2), dp(4), dp(2));
-            tag.setBackground(bg(0xFF2D2D30, 2, COLOR_BORDER, 1));
-            row.addView(tag, new LayoutParams(dp(58), LayoutParams.WRAP_CONTENT));
-            TextView desc = tv(tp[1], 10.5f, COLOR_SUB);
-            desc.setLineSpacing(dp(2), 1.0f);
-            LinearLayout.LayoutParams dlp = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
-            dlp.leftMargin = dp(8);
-            row.addView(desc, dlp);
-            contentBox.addView(row);
-            addSeparator();
-        }
-        TextView footer = tv("VS Code PE · 全栈工作台 · 内嵌式底部面板", 9.5f, 0xFF6A6A6A);
+        TextView footer = tv("VS Code PE · 全栈工作台 · 左侧面板 · v5.2.0 · 520 Edition", 8.5f, 0xFF6A6A6A);
         footer.setGravity(Gravity.CENTER);
-        footer.setPadding(dp(8), dp(12), dp(8), dp(18));
+        footer.setPadding(dp(6), dp(10), dp(6), dp(14));
         contentBox.addView(footer);
     }
+
+    private void show520EasterEgg() {
+        new AlertDialog.Builder(host)
+                .setTitle("520 · 版本彩蛋")
+                .setMessage("VS Code PE v5.2.0 · 520 特别版\n\n"
+                        + "从初学到发布，从编辑器到全栈工作台。\n"
+                        + "愿你的每一行代码，都有人读懂；每一次提交，都被世界看见。\n\n"
+                        + "工具库 " + tools.size() + " 项 · 流水线 8 步 · 左侧面板\n"
+                        + "—— 520，写代码也要有点浪漫。")
+                .setPositiveButton("回到编辑器", (d, w) -> closeSelf())
+                .setNegativeButton("继续逛工作台", null)
+                .show();
+    }
+
 
     // ================================================================ 工具目录（127 项）
 
@@ -1241,6 +1268,7 @@ public class FullStackPanelView extends LinearLayout {
         learningUrls.add("https://owasp.org/www-project-top-ten/");
     }
 
+
     // ================================================================ 探测与状态
 
     private int readyExternalCount() {
@@ -1261,20 +1289,19 @@ public class FullStackPanelView extends LinearLayout {
     }
 
     private void updateSummary() {
-        if (summaryView == null) return;
-        summaryView.setText(summaryText());
+        if (summaryView != null) summaryView.setText(summaryText());
         if (headerStatus != null) {
             if (probing) {
                 headerStatus.setText("● 检测中");
                 headerStatus.setTextColor(COLOR_SUB);
             } else if (toolchainReady) {
-                headerStatus.setText("● 工具链就绪");
+                headerStatus.setText("● 就绪");
                 headerStatus.setTextColor(COLOR_GREEN);
             } else if (ToolchainManager.isInstalling()) {
                 headerStatus.setText("● 安装中");
                 headerStatus.setTextColor(COLOR_YELLOW);
             } else {
-                headerStatus.setText("● 工具链未就绪");
+                headerStatus.setText("● 未就绪");
                 headerStatus.setTextColor(COLOR_ORANGE);
             }
         }
@@ -1406,28 +1433,13 @@ public class FullStackPanelView extends LinearLayout {
                 toolchainReady = fr;
                 probing = false;
                 updateSummary();
-                int sy = scroll == null ? 0 : scroll.getScrollY();
-                if (activeTab == 0) renderPipelineTabOnly();
-                else if (activeTab == 1) renderToolList();
-                else renderPrinciplesTabOnly();
-                if (scroll != null) scroll.post(() -> scroll.scrollTo(0, sy));
+                int sy = scrollY;
+                renderCurrent();
+                if (contentScroll != null) contentScroll.post(() -> contentScroll.scrollTo(0, sy));
             });
         });
     }
 
-    private void renderPipelineTabOnly() {
-        int y = scroll == null ? 0 : scroll.getScrollY();
-        contentBox.removeAllViews();
-        renderPipelineTab();
-        if (scroll != null) scroll.post(() -> scroll.scrollTo(0, y));
-    }
-
-    private void renderPrinciplesTabOnly() {
-        int y = scroll == null ? 0 : scroll.getScrollY();
-        contentBox.removeAllViews();
-        renderPrinciplesTab();
-        if (scroll != null) scroll.post(() -> scroll.scrollTo(0, y));
-    }
 
     // ================================================================ 配置与路径适配
 
@@ -1470,28 +1482,84 @@ public class FullStackPanelView extends LinearLayout {
             sb.append("\n说明：可将 Ghidra 的 analyzeHeadless 脚本或启动器路径填入自定义路径，由 Termux 工具链调用。\n");
         }
 
+        boolean cli = "bin".equals(t.type) || "toolchain".equals(t.type);
+        boolean needInstall = cli && !isToolReady(t) && !"ida".equals(t.id);
         String positive;
-        if ("internal".equals(t.type)) positive = "打开";
-        else if ("web".equals(t.type)) positive = "打开网页";
+        if (needInstall) positive = "一键安装";
+        else if ("internal".equals(t.type)) positive = "打开";
+        else if ("web".equals(t.type)) positive = "直接打开";
         else if ("app".equals(t.type)) positive = "打开应用";
         else positive = "打开/运行";
 
         AlertDialog.Builder b = new AlertDialog.Builder(host)
                 .setTitle(t.name + " · " + t.category)
                 .setMessage(sb.toString())
-                .setPositiveButton(positive, (d, w) -> performTool(t))
+                .setPositiveButton(positive, (d, w) -> {
+                    if (needInstall) installTool(t);
+                    else performTool(t);
+                })
                 .setNegativeButton("关闭", null);
         if ("ida".equals(t.id)) {
             b.setNeutralButton("配置远程/路径", (d, w) -> showConfigDialog(t));
-        } else if ("bin".equals(t.type) || "toolchain".equals(t.type)) {
+        } else if (cli) {
             b.setNeutralButton("配置路径", (d, w) -> showConfigDialog(t));
         } else if ("app".equals(t.type) && t.storeUrl != null && !t.storeUrl.isEmpty()) {
-            b.setNeutralButton("获取应用", (d, w) -> openWeb(t.storeUrl));
+            b.setNeutralButton("获取应用", (d, w) -> openMarketOrWeb(t));
         }
         AlertDialog dialog = b.show();
         if ("bin".equals(t.type) && isToolReady(t)) {
             dialog.setButton(AlertDialog.BUTTON_NEUTRAL, "配置/测试", (d, w) -> showConfigDialog(t));
         }
+    }
+
+    /** 应用内一键安装 CLI 工具：优先解析接入说明里的 pkg / pip / npm 命令，在内置工具链执行并把结果显示在应用内。 */
+    private String installCommandFor(Tool t) {
+        String hint = t.hint == null ? "" : t.hint;
+        Matcher m = Pattern.compile("pkg install(?: -y)? ([A-Za-z0-9._+\\-]+)").matcher(hint);
+        if (m.find()) return "pkg install -y " + m.group(1);
+        m = Pattern.compile("pip install(?: -U)? ([A-Za-z0-9._+\\-]+)").matcher(hint);
+        if (m.find()) return "python3 -m pip install -U " + m.group(1);
+        m = Pattern.compile("npm install -g ([A-Za-z0-9._+\\-]+)").matcher(hint);
+        if (m.find()) return "npm install -g " + m.group(1);
+        return "pkg install -y " + (t.cmd == null || t.cmd.isEmpty() ? t.id : t.cmd);
+    }
+
+    private void installTool(Tool t) {
+        if (t == null) return;
+        if (!ToolchainManager.isReady(host)) {
+            new AlertDialog.Builder(host)
+                    .setTitle("先准备内置工具链")
+                    .setMessage("一键安装依赖内置工具链。当前工具链尚未解压，先前往“语言环境”完成一次性安装，再回来安装 " + t.name + "。")
+                    .setPositiveButton("去配置环境", (d, w) -> openMain("open_toolchain"))
+                    .setNegativeButton("取消", null)
+                    .show();
+            return;
+        }
+        final String cmd = installCommandFor(t);
+        new AlertDialog.Builder(host)
+                .setTitle("一键安装 · " + t.name)
+                .setMessage("将在应用内置工具链后台执行：\n\n" + cmd + "\n\n下载源由工具链自身配置决定；完成后自动重新探测，并在这里显示输出。")
+                .setPositiveButton("开始安装", (d, w) -> {
+                    toast("正在安装 " + t.name + "…");
+                    final Context app = host.getApplicationContext();
+                    exec.execute(() -> {
+                        ToolchainManager.CmdResult r = ToolchainManager.runSync(app,
+                                cmd + " 2>&1 | tail -30", ToolchainManager.homeDir(app), 180000);
+                        final String out = r == null ? "无输出" : (r.output == null ? "" : r.output.trim());
+                        final int code = r == null ? -1 : r.code;
+                        ui.post(() -> {
+                            new AlertDialog.Builder(host)
+                                    .setTitle(t.name + " · 安装结果")
+                                    .setMessage((out.isEmpty() ? "命令已执行，但没有输出。" : out)
+                                            + (code == 0 ? "\n\n退出码 0：安装完成。" : "\n\n退出码 " + code + "：未成功，可长按工具配置已有路径。"))
+                                    .setPositiveButton("确定", null)
+                                    .show();
+                            startProbe();
+                        });
+                    });
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private String typeLabel(String type) {
@@ -1606,7 +1674,7 @@ public class FullStackPanelView extends LinearLayout {
             openMain("open_terminal");
             toast(t.name + " 已就绪，已在终端入口打开");
         } else {
-            showInstallHint(t, t.cmd == null ? t.id : t.cmd, t.hint == null ? "请先安装该工具或配置可执行路径。" : t.hint);
+            showToolDialog(t);
         }
     }
 
@@ -1616,7 +1684,7 @@ public class FullStackPanelView extends LinearLayout {
         if (t.storeUrl != null && !t.storeUrl.isEmpty()) {
             msg.append("\n项目主页：").append(t.storeUrl);
         }
-        msg.append("\n\n本工作台只做统一入口与适配，不重写专业工具，也不自动下载未授权软件。");
+        msg.append("\n\n可在详情弹窗里点“一键安装”直接在内置工具链安装；也可以配置已有可执行路径。");
         AlertDialog.Builder b = new AlertDialog.Builder(host)
                 .setTitle(t.name + " · 接入说明")
                 .setMessage(msg.toString())
@@ -1699,14 +1767,31 @@ public class FullStackPanelView extends LinearLayout {
         }
         new AlertDialog.Builder(host)
                 .setTitle(t.name + " 未安装")
-                .setMessage("没有检测到可启动的应用。可以安装后再从工作台一键打开，或先选择视频分享给其他剪辑工具。")
-                .setPositiveButton(t.storeUrl != null && !t.storeUrl.isEmpty() ? "打开项目页" : "选片分享",
-                        (d, w) -> {
-                            if (t.storeUrl != null && !t.storeUrl.isEmpty()) openWeb(t.storeUrl);
-                            else pickVideoThenShare();
-                        })
+                .setMessage("没有检测到可启动的应用。可直接前往应用商店搜索安装；如果是剪辑类应用，也可先把选中的视频分享给其他已安装工具。")
+                .setPositiveButton("去应用商店", (d, w) -> openMarketOrWeb(t))
+                .setNeutralButton("选片分享", (d, w) -> pickVideoThenShare())
                 .setNegativeButton("关闭", null)
                 .show();
+    }
+
+    private void openMarketOrWeb(Tool t) {
+        if (t == null) return;
+        if (t.pkgs != null && t.pkgs.length > 0) {
+            try {
+                Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + t.pkgs[0]));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (i.resolveActivity(host.getPackageManager()) != null) {
+                    host.startActivity(i);
+                    return;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (t.storeUrl != null && !t.storeUrl.isEmpty()) {
+            openWeb(t.storeUrl);
+        } else {
+            toast("没有可用的应用商店入口");
+        }
     }
 
     private void openRecorder() {
