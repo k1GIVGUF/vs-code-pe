@@ -26,7 +26,7 @@
 
 ### 开源协议
 
-- 本项目采用 **MIT + No Cloud 协议**：基础条款为 MIT License，并附加「禁止云端部署」条款——允许个人本地安装、离线使用、学习、修改与按协议再分发；未经作者书面许可，不得将本软件或其衍生作品作为云端服务 / 在线 IDE / SaaS / 远程开发服务向第三方提供。完整条款见 [`LICENSE`](LICENSE)。
+- 本项目采用 **MIT + NO CLAUDE License（MITNC-1.0）**：基础条款为 MIT License，允许使用、复制、修改、合并、发布、分发、再许可及销售；但 Anthropic, PBC 及其关联方（包括 Claude、Claude Code 等）为排除方（Excluded Party），不授予其任何许可或权利，也不得将作品转授权给排除方。完整条款见 [`LICENSE`](LICENSE)。
 - 内置 JetBrains Mono 字体遵循 SIL OFL 1.1（见 `app/src/main/assets/fonts/OFL.txt`），融合的第三方组件遵循各自许可证（见 `docs/OPERIT_FUSION.md` 与 `docs/third_party/OPERIT_LICENSE.txt`）。
 - 内部插件（`.vscm`）由用户自行编写与分享，插件作者应自行确保其插件内容合法合规。
 
