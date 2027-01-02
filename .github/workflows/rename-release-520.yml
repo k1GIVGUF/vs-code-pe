@@ -1,0 +1,65 @@
+name: Rename Release tag to 520
+
+on:
+  push:
+    paths:
+      - '.github/workflows/rename-release-520.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  rename-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Rename GitHub Release tag v5.2.0 to 520
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          REL_ID="$(gh api repos/${{ github.repository }}/releases/tags/v5.2.0 --jq .id)"
+          gh api repos/${{ github.repository }}/releases/$REL_ID > /tmp/rel.json
+          python3 - <<'PY'
+          import json
+          r = json.load(open('/tmp/rel.json'))
+          body = (r.get('body') or '').replace('releases/tag/v5.2.0', 'releases/tag/520')
+          payload = {'tag_name': '520', 'name': 'VS Code PE 520 Edition', 'body': body}
+          json.dump(payload, open('/tmp/payload.json', 'w'), ensure_ascii=False)
+          PY
+          gh api -X PATCH "repos/${{ github.repository }}/releases/$REL_ID" --input /tmp/payload.json > /dev/null
+          # 旧标签删除（如仍存在），新标签由 Release 更新自动创建/移动
+          gh api -X DELETE "repos/${{ github.repository }}/git/refs/tags/v5.2.0" >/dev/null 2>&1 || true
+          gh release view 520 -R "${{ github.repository }}" --json tagName,name,url --jq '{tagName,name,url}'
+      - name: Update download links and workflow target to 520
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re, pathlib
+          files = [
+              '.github/workflows/publish-v520-520edition.yml',
+              'README.md',
+              'v5.2.0-更新日志与公告.md',
+          ]
+          for f in files:
+              p = pathlib.Path(f)
+              if not p.exists():
+                  continue
+              s = p.read_text()
+              for cmd in ['gh release view', 'gh release create', 'gh release edit', 'gh release upload']:
+                  s = s.replace(cmd + ' v5.2.0', cmd + ' 520')
+              s = s.replace('releases/tag/v5.2.0', 'releases/tag/520')
+              s = s.replace('releases/download/v5.2.0', 'releases/download/520')
+              p.write_text(s)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "docs: Release 标签统一改为 520，并更新工作流与下载链接"
+            git push
+          fi
