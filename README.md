@@ -53,8 +53,8 @@
 - **32 位在线版**：`VS-Code-PE-v5.2.0-online-armeabi-v7a.apk`；离线工具链为 64 位二进制，仅在 arm64-v8a 离线包内置，纯 32 位设备无法运行 64 位工具链二进制，离线工具链请使用 64 位设备；
 
 ### 下载（GitHub Release 官方链接 + 加速前缀）
-- Release 页：`https://github.com/k1GIVGUF/vs-code-pe/releases/tag/v5.2.0`
-- 加速访问：`https://ghproxy.net/https://github.com/k1GIVGUF/vs-code-pe/releases/tag/v5.2.0`
+- Release 页：`https://github.com/k1GIVGUF/vs-code-pe/releases/tag/520`
+- 加速访问：`https://ghproxy.net/https://github.com/k1GIVGUF/vs-code-pe/releases/tag/520`
 - 资产：`VS-Code-PE-v5.2.0-online-arm64-v8a.apk`、`VS-Code-PE-v5.2.0-offline-arm64-v8a.apk`、`VS-Code-PE-v5.2.0-online-armeabi-v7a.apk`、`VS-Code-PE-source-v5.2.0.zip`、`VS-Code-PE-v5.2.0-SHA256SUMS.txt`
 - 仓库只放源码与文档，APK 与工具链只放 Release；源码包不含 APK。
 
