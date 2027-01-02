@@ -55,6 +55,7 @@ import com.vscodemobile.core.PluginManager;
 import com.vscodemobile.core.Prefs;
 import com.vscodemobile.core.RuntimeEngine;
 import com.vscodemobile.core.ToolchainManager;
+import com.vscodemobile.fullstack.FullStackPanelView;
 import com.vscodemobile.fs.Entry;
 import com.vscodemobile.fs.Fs;
 import com.vscodemobile.fs.LocalFs;
@@ -90,6 +91,8 @@ import java.util.List;
  * 括号匹配 / 文件扫描 / 原子读写全部由 C++17 引擎（libvscmcore.so，arm64-v8a）完成。
  */
 public class MainActivity extends Activity {
+    /** 全栈工作台跳转动作：open_terminal / open_ai / open_ai_config / open_git_status / open_git_commit / open_sample / open_toolchain */
+    public static final String EXTRA_FULLSTACK_ACTION = "fullstack_action";
 
     private static final int REQ_OPEN_FILE = 1001;
     private static final int REQ_TREE = 1002;
@@ -129,6 +132,8 @@ public class MainActivity extends Activity {
     private TerminalPanelView panel;
     private TextView statusPos, statusLang, statusSpaces, statusTerminal, statusProblems;
     private TextView statusEncoding, statusEol;
+    private FullStackPanelView fullStackPanel;
+    private ImageView fullStackGridBtn;
 
     private Fs fs;
     private final List<Tab> tabs = new ArrayList<>();
@@ -222,6 +227,7 @@ public class MainActivity extends Activity {
         updateTitle();
         updateStatus();
         handleViewIntent(getIntent());
+        handleFullStackIntent(getIntent());
         // 脚本 API 服务（类 Termux:API 的本机能力桥）与桌面快捷方式启动的脚本
         ScriptApiManager.start(this);
         if (ToolchainManager.isReady(this)) ScriptApiManager.ensureClientInstalled(this);
@@ -233,6 +239,7 @@ public class MainActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         handleViewIntent(intent);
+        handleFullStackIntent(intent);
         handleScriptShortcutIntent(intent);
         updateAiTitleIcon();
     }
@@ -243,6 +250,12 @@ public class MainActivity extends Activity {
             if (aiView != null) aiView.onDestroy();
         } catch (Throwable ignored) {
         }
+        if (fullStackPanel != null) {
+            try {
+                fullStackPanel.dispose();
+            } catch (Throwable ignored) {
+            }
+        }
         if (isFinishing()) {
             try {
                 ScriptApiManager.stop();
@@ -250,6 +263,47 @@ public class MainActivity extends Activity {
             }
         }
         super.onDestroy();
+    }
+
+    /** 全栈工作台 → 主界面动作路由 */
+    private void handleFullStackIntent(Intent intent) {
+        if (intent == null) return;
+        String action = intent.getStringExtra(EXTRA_FULLSTACK_ACTION);
+        if (action == null) return;
+        intent.removeExtra(EXTRA_FULLSTACK_ACTION);
+        handleFullStackAction(action);
+    }
+
+    /** 内嵌全栈面板 → 主界面动作路由 */
+    public void handleFullStackAction(String action) {
+        if (action == null) return;
+        setFullStackPanelVisible(false);
+        switch (action) {
+            case "open_terminal":
+                openTerminal();
+                break;
+            case "open_ai":
+                openAiSplit();
+                break;
+            case "open_ai_config":
+                openAiSplit();
+                ui.post(() -> { if (aiView != null) aiView.showSettings(); });
+                break;
+            case "open_git_status":
+                gitShowStatus();
+                break;
+            case "open_git_commit":
+                gitCommitAll();
+                break;
+            case "open_sample":
+                openSample();
+                break;
+            case "open_toolchain":
+                showToolchainInfo();
+                break;
+            default:
+                break;
+        }
     }
 
     /** 处理「用本应用打开」：file:// 或 content:// 均可 */
@@ -274,7 +328,9 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (aiSplitOpen) {
+        if (fullStackPanel != null && fullStackPanel.getVisibility() == View.VISIBLE) {
+            setFullStackPanelVisible(false);
+        } else if (aiSplitOpen) {
             closeAiSplit();
         } else if (sidebarOpen) {
             closeSidebar();
@@ -816,6 +872,23 @@ public class MainActivity extends Activity {
         splitHost.addView(aiPanelContainer, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0f));
         column.addView(splitHost, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        // ---------- 全栈工作台：内嵌底部面板（点击状态栏田字形图标展开） ----------
+        fullStackPanel = new FullStackPanelView(this, new FullStackPanelView.Callbacks() {
+            @Override
+            public void onAction(String action) {
+                handleFullStackAction(action);
+            }
+
+            @Override
+            public void onClose() {
+                setFullStackPanelVisible(false);
+            }
+        });
+        fullStackPanel.setVisibility(View.GONE);
+        int panelHeight = Math.max(dp(300), Math.min(dp(420),
+                (int) (getResources().getDisplayMetrics().heightPixels * 0.56f)));
+        column.addView(fullStackPanel, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, panelHeight));
+
         // ---------- 状态栏 ----------
         LinearLayout statusBar = new LinearLayout(this);
         statusBar.setOrientation(LinearLayout.HORIZONTAL);
@@ -836,6 +909,16 @@ public class MainActivity extends Activity {
         statusTerminal.setPadding(dp(2), 0, dp(8), 0);
         statusTerminal.setOnClickListener(v -> togglePanel(TerminalPanelView.TAB_TERMINAL));
         statusBar.addView(statusTerminal);
+
+        fullStackGridBtn = new ImageView(this);
+        fullStackGridBtn.setImageResource(R.drawable.ic_fullstack_grid);
+        fullStackGridBtn.setColorFilter(0xFFCCCCCC);
+        fullStackGridBtn.setPadding(dp(4), dp(4), dp(4), dp(4));
+        fullStackGridBtn.setContentDescription("展开全栈工作台");
+        fullStackGridBtn.setOnClickListener(v -> toggleFullStackPanel());
+        LinearLayout.LayoutParams gridLp = new LinearLayout.LayoutParams(dp(24), dp(24));
+        gridLp.leftMargin = dp(2);
+        statusBar.addView(fullStackGridBtn, gridLp);
 
         View spacer = new View(this);
         statusBar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
@@ -900,6 +983,23 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {
             }
         });
+    }
+
+    private void toggleFullStackPanel() {
+        setFullStackPanelVisible(fullStackPanel == null || fullStackPanel.getVisibility() != View.VISIBLE);
+    }
+
+    private void setFullStackPanelVisible(boolean show) {
+        if (fullStackPanel == null) return;
+        fullStackPanel.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (fullStackGridBtn != null) {
+            fullStackGridBtn.setColorFilter(show ? 0xFFFFFFFF : 0xFFCCCCCC);
+            fullStackGridBtn.setBackgroundColor(show ? 0xFF37373D : 0x00000000);
+            fullStackGridBtn.setContentDescription(show ? "收起全栈工作台" : "展开全栈工作台");
+        }
+        if (show && fullStackPanel != null) {
+            fullStackPanel.selectTab(0);
+        }
     }
 
     // ================================================================ 事件绑定
@@ -2236,6 +2336,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (fullStackPanel != null && fullStackPanel.onActivityResult(requestCode, resultCode, data)) return;
         if (aiView != null && aiView.handleActivityResult(requestCode, resultCode, data)) return;
         if (resultCode != RESULT_OK || data == null) return;
         Uri uri = data.getData();
@@ -2705,7 +2806,7 @@ public class MainActivity extends Activity {
     // ================================================================ 主菜单 / 状态栏弹窗
 
     private void showMainMenu() {
-        final String[] sections = {"文件", "编辑", "选择", "查看", "转到", "运行", "AI", "插件", "终端", "逆向", "帮助"};
+        final String[] sections = {"文件", "编辑", "选择", "查看", "转到", "运行", "AI", "插件", "终端", "逆向", "全栈", "帮助"};
         new AlertDialog.Builder(this)
                 .setTitle("VS Code PE")
                 .setItems(sections, (d, which) -> showMenuSection(sections[which]))
@@ -2972,11 +3073,17 @@ public class MainActivity extends Activity {
         c.add(new CmdDef("终端: 显示调试控制台", "", () -> togglePanel(TerminalPanelView.TAB_DEBUG)));
 
         // ---- 帮助
-        c.add(new CmdDef("帮助: 更新日志与公告（v5.0.2）", "", this::showChangelog));
+        c.add(new CmdDef("帮助: 更新日志与公告（v5.1.0）", "", this::showChangelog));
         c.add(new CmdDef("帮助: 键盘快捷键", "", this::showShortcutsHelp));
         c.add(new CmdDef("帮助: 设置", "", this::showSettings));
         c.add(new CmdDef("帮助: 插件与语言包管理", "", this::showPluginManagerDialog));
         c.add(new CmdDef("帮助: 关于", "", this::showAbout));
+
+        // ---- 全栈工作台（统一入口与外部工具适配）
+        c.add(new CmdDef("全栈: 展开全栈工作台", "", () -> setFullStackPanelVisible(true)));
+        c.add(new CmdDef("全栈: 学习路线与 Git 入门", "", () -> { setFullStackPanelVisible(true); if (fullStackPanel != null) fullStackPanel.selectTab(0); }));
+        c.add(new CmdDef("全栈: 逆向与安全工具适配（IDA/Ghidra/jadx 等）", "", () -> { setFullStackPanelVisible(true); if (fullStackPanel != null) fullStackPanel.selectTab(1); }));
+        c.add(new CmdDef("全栈: 录音 / 剪辑 / 发布平台", "", () -> { setFullStackPanelVisible(true); if (fullStackPanel != null) fullStackPanel.selectTab(0); }));
 
         // ---- 逆向
         c.add(new CmdDef("逆向: 打开 APK 逆向工作室", "", () -> startActivity(new Intent(MainActivity.this, ReverseStudioActivity.class))));
@@ -4843,7 +4950,15 @@ public class MainActivity extends Activity {
     }
 
     private void showChangelog() {
-        String msg = "VS Code PE v5.0.2（在线版 / 完整离线版 + 多源下载修复）\n\n"
+        String msg = "VS Code PE v5.1.0（全栈工作台）\n\n"
+                + "【v5.1.0 新增】\n"
+                + "• 全新「全栈工作台」：从学习、编码、Git 到逆向、安全、录音、剪辑、AI 模型与发布平台统一入口；\n"
+                + "• 专业工具适配层：内置工具链 / 外部 CLI / 外部应用 / 网页入口统一探测与拉起，不重写专业工具；\n"
+                + "• 逆向与安全：内置 APK 逆向工作室 + jadx、apktool、Ghidra、radare2、Frida、IDA Pro 路径/远程适配；\n"
+                + "• 录制与剪辑：系统录音机、相机录像、视频库、剪映/CapCut、FFmpeg/FFprobe 与选片分享；\n"
+                + "• 模型与发布：AI 模型工作区、OpenAI 兼容端点、B站/抖音/YouTube 创作中心一键直达；\n"
+                + "• 标题栏新增「全栈」入口，主菜单新增全栈分类，全栈工作台可一键回到终端/Git/AI/工具链。\n\n"
+                + "【v5.0.2（在线版 / 完整离线版 + 多源下载修复）】\n\n"
                 + "【v5.0.2 新增与修复】\n"
                 + "• 同一版本提供两种安装包：\n"
                 + "  1) 在线版：APK 只含应用本体（约 12 MB），首次使用工具链时联网下载（约 1.0 GB）；\n"
