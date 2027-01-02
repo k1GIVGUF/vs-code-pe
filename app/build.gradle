@@ -13,9 +13,9 @@ android {
         // Android 10+ 禁止执行可写目录中的二进制，targetSdk 28 与 Termux 采用同一机制，
         // 使内置工具链（Clang / JDK / Python / Node / Go / Rust / Git / proot）可直接在私有目录运行。
         targetSdk 28
-        // v5.2.0（520 修订）：在线版（精简包 + GitHub 加速多源）/ 离线版（内置完整工具链）
-        versionCode 25
-        versionName '5.2.0'
+        // v5.3.0：字体与快捷符号自定义 / 补全收藏置顶 / 内部插件（可改 UI 与输入方式）
+        versionCode 26
+        versionName '5.3.0'
 
         // 只产出 64 位 ARM 架构（arm64-v8a），核心引擎为 C++17。
         // 仅本地自动化测试时可用 -PtestAbi=1 额外编入 x86_64（不会用于发布包）。

@@ -36,8 +36,10 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.vscodemobile.core.InternalPluginEngine;
 import com.vscodemobile.core.NativeCore;
 import com.vscodemobile.core.Prefs;
+import com.vscodemobile.util.Fonts;
 import com.vscodemobile.util.Theme;
 
 import org.json.JSONArray;
@@ -132,9 +134,22 @@ public class CodeEditorView extends View {
     private float lineHeightPx;
     private float lineHeightMul = 1.55f;
     private float charWidth;
+    /** v5.3.0：空格实际宽度，用于 Tab 停靠位；不再假设 M 与空格的 advance 完全一致 */
+    private float spaceWidth;
     private float gutterWidth;
     private final float textTopPad;
     private float minimapWidth;
+
+    // ---------- v5.3.0：内部插件（.vscm）覆盖 + 自定义字体 ----------
+    private Prefs prefsRef;
+    private InternalPluginEngine.Overlay pluginOverlay;
+    private Typeface editorTypeface;
+    private float pluginFontSizeDelta = 0f;
+    private boolean pluginAutoIndent = true;
+    private boolean pluginCompletionSingleChar = false;
+    private List<InternalPluginEngine.InputRule> pluginRules = new ArrayList<>();
+    private int pluginBg = -1, pluginFg = -1, pluginGutterFg = -1, pluginCursor = -1;
+    private int pluginSelection = -1, pluginLineHighlight = -1, pluginAccent = -1;
 
     // ---------- 滚动 ----------
     private float scrollX = 0, scrollY = 0;
@@ -253,6 +268,7 @@ public class CodeEditorView extends View {
         setFocusableInTouchMode(true);
         setHorizontalScrollBarEnabled(false);
         setVerticalScrollBarEnabled(false);
+        editorTypeface = Fonts.bundledMono(c);
         setBackgroundColor(Theme.BG_EDITOR);
         setTextSize(13);
         updateMetrics();
@@ -266,6 +282,7 @@ public class CodeEditorView extends View {
     // ================================================================ 设置
 
     public void applyPrefs(Prefs p) {
+        this.prefsRef = p;
         tabSize = p.tabSize();
         insertSpaces = p.insertSpaces();
         minimapEnabled = p.minimap();
@@ -282,8 +299,79 @@ public class CodeEditorView extends View {
             }
         }
         foldHitWidth = 22 * getResources().getDisplayMetrics().density;
-        lineHeightMul = p.compact() ? 1.24f : 1.55f;
-        setTextSize(p.fontSize());
+        boolean compact = p.compact();
+        lineHeightMul = compact ? 1.24f : 1.55f;
+        pluginFontSizeDelta = 0f;
+        pluginAutoIndent = true;
+        pluginCompletionSingleChar = false;
+        pluginRules = new ArrayList<>();
+        pluginBg = pluginFg = pluginGutterFg = pluginCursor = -1;
+        pluginSelection = pluginLineHighlight = pluginAccent = -1;
+        String fontSpec = p.editorFontPath();
+        float letterSpacing = 0f;
+
+        // 内部插件补丁：界面字段覆盖（后启用的插件已在 Overlay 中合并，最后写入者生效）
+        if (pluginOverlay != null && !pluginOverlay.isEmpty()) {
+            JSONObject ui = pluginOverlay.ui;
+            JSONObject in = pluginOverlay.input;
+            if (ui.has("editorBg")) pluginBg = pluginOverlay.uiColor("editorBg", -1);
+            if (ui.has("editorFg")) pluginFg = pluginOverlay.uiColor("editorFg", -1);
+            if (ui.has("gutterFg")) pluginGutterFg = pluginOverlay.uiColor("gutterFg", -1);
+            if (ui.has("cursor")) pluginCursor = pluginOverlay.uiColor("cursor", -1);
+            if (ui.has("selection")) pluginSelection = pluginOverlay.uiColor("selection", -1);
+            if (ui.has("lineHighlight")) pluginLineHighlight = pluginOverlay.uiColor("lineHighlight", -1);
+            if (ui.has("accent")) pluginAccent = pluginOverlay.uiColor("accent", -1);
+            if (ui.has("compact")) compact = pluginOverlay.uiBool("compact", compact);
+            lineHeightMul = compact ? 1.24f : 1.55f;
+            float lh = pluginOverlay.uiFloat("lineHeight", 0f);
+            if (lh > 0f) lineHeightMul = Math.max(0.9f, Math.min(2.2f, lh));
+            else lineHeightMul = clampFloat(lineHeightMul, 1.05f, 1.9f);
+            pluginFontSizeDelta = Math.max(-4f, Math.min(12f, pluginOverlay.uiFloat("fontSizeDelta", 0f)));
+            if (pluginOverlay.uiBool("hideMinimap", false)) minimapEnabled = false;
+            if (pluginOverlay.uiBool("hideIndentGuides", false)) indentGuides = false;
+            if (ui.has("font")) {
+                String pf = pluginOverlay.uiString("font", "");
+                if (!pf.isEmpty()) fontSpec = pf;
+            }
+            if (ui.has("letterSpacing")) letterSpacing = Math.max(0f, Math.min(0.3f, pluginOverlay.uiFloat("letterSpacing", 0f)));
+            if (in.has("tabSize")) tabSize = Math.max(1, Math.min(8, pluginOverlay.inputInt("tabSize", tabSize)));
+            if (in.has("insertSpaces")) insertSpaces = pluginOverlay.inputBool("insertSpaces", insertSpaces);
+            if (in.has("autoClosing")) autoClosing = pluginOverlay.inputBool("autoClosing", autoClosing);
+            pluginAutoIndent = pluginOverlay.inputBool("autoIndent", true);
+            pluginCompletionSingleChar = pluginOverlay.inputBool("completionSingleChar", false);
+            if (pluginOverlay.rules != null) pluginRules = pluginOverlay.rules;
+        }
+
+        editorTypeface = Fonts.resolve(getContext(), fontSpec);
+        pText.setTypeface(editorTypeface);
+        pText.setLetterSpacing(letterSpacing);
+        pLineNo.setLetterSpacing(0f);
+        setBackgroundColor(pluginBg != -1 ? pluginBg : Theme.BG_EDITOR);
+        setTextSize(p.fontSize() + pluginFontSizeDelta);
+    }
+
+    private static float clampFloat(float v, float lo, float hi) {
+        return Math.max(lo, Math.min(hi, v));
+    }
+
+    /** 内部插件覆盖：设置后立刻重新应用全部编辑器设置。 */
+    public void setPluginOverlay(InternalPluginEngine.Overlay ov) {
+        this.pluginOverlay = ov;
+        if (prefsRef != null) applyPrefs(prefsRef);
+    }
+
+    private int bgColor() { return pluginBg != -1 ? pluginBg : Theme.BG_EDITOR; }
+    private int fgColor() { return pluginFg != -1 ? pluginFg : Theme.FG; }
+    private int tokenColor(int tt) {
+        if (tt >= 0 && tt < Theme.TOKEN.length) {
+            if (tt == 0 && pluginFg != -1) return pluginFg;
+            return Theme.TOKEN[tt];
+        }
+        return fgColor();
+    }
+    private int gutterColor(boolean active) {
+        if (pluginGutterFg != -1) return pluginGutterFg;
+        return active ? Theme.GUTTER_FG_ACTIVE : Theme.GUTTER_FG;
     }
 
     public void setMinimapDp(float dp) {
@@ -296,12 +384,29 @@ public class CodeEditorView extends View {
         }
     }
 
+    /** 当前生效的缩进宽度 / 空格缩进（含内部插件覆盖），供状态栏与符号栏 Tab 使用。 */
+    public int getTabSizeEffective() { return Math.max(1, tabSize); }
+    public boolean isInsertSpacesEffective() { return insertSpaces; }
+
+    /** 插入一个 Tab（遵守当前缩进宽度与空格/Tab 设置）。 */
+    public void insertTab() {
+        if (insertSpaces) {
+            int col = cursor - lineStarts[lineOfOffset(cursor)];
+            int add = Math.max(1, tabSize - (col % Math.max(1, tabSize)));
+            insertText(new String(new char[add]).replace('\0', ' '));
+        } else {
+            insertText("\t");
+        }
+    }
+
     public void setTextSize(float sp) {
+        sp = Math.max(8f, Math.min(32f, sp));
         textSizePx = sp * getResources().getDisplayMetrics().scaledDensity;
         pText.setTextSize(textSizePx);
-        pText.setTypeface(Typeface.MONOSPACE);
+        // v5.3.0：使用已解析的字体（默认内置 JetBrains Mono，真实等宽；也可为导入字体），不再硬编码系统 MONOSPACE。
+        pText.setTypeface(editorTypeface != null ? editorTypeface : Fonts.bundledMono(getContext()));
         pLineNo.setTextSize(textSizePx * 0.92f);
-        pLineNo.setTypeface(Typeface.MONOSPACE);
+        pLineNo.setTypeface(Fonts.bundledMono(getContext()));
         updateMetrics();
         if (lineStarts != null && text != null) {
             computeContentWidth();
@@ -325,10 +430,13 @@ public class CodeEditorView extends View {
     private void updateMetrics() {
         if (pText.getTextSize() <= 0) return;
         charWidth = pText.measureText("M");
+        if (charWidth <= 0f) charWidth = Math.max(1f, pText.measureText("0"));
+        spaceWidth = pText.measureText(" ");
+        if (spaceWidth <= 0f) spaceWidth = charWidth;
         lineHeightPx = Math.round(textSizePx * lineHeightMul);
-        pLineNo.setColor(Theme.GUTTER_FG);
+        pLineNo.setColor(pluginGutterFg != -1 ? pluginGutterFg : Theme.GUTTER_FG);
         pLineNo.setTextAlign(Paint.Align.RIGHT);
-        pCursor.setColor(Theme.CURSOR);
+        pCursor.setColor(pluginCursor != -1 ? pluginCursor : Theme.CURSOR);
         pFill.setStyle(Paint.Style.FILL);
     }
 
@@ -759,6 +867,42 @@ public class CodeEditorView extends View {
         // 输入法回车（部分键盘以 commitText("\n") 提交）同样先确认补全，避免“想选中却换行”。
         if (fromIme && ("\n".equals(s) || "\r".equals(s)) && acceptCompletion(compSelected)) return;
         dismissCompletions();
+        // v5.3.0：内部插件输入规则（literal：整段替换；regex：正则整段替换；suffix：连同光标前文本一起替换）
+        if (pluginRules != null && !pluginRules.isEmpty() && !hasSelection()
+                && s.length() <= 3 && s.indexOf('\n') < 0 && s.indexOf('\r') < 0) {
+            for (InternalPluginEngine.InputRule rule : pluginRules) {
+                if (rule == null || rule.pattern == null || rule.pattern.isEmpty()) continue;
+                if ("suffix".equals(rule.mode)) {
+                    int removeBefore = rule.pattern.length() - s.length();
+                    if (removeBefore >= 0 && cursor >= removeBefore && rule.pattern.endsWith(s)) {
+                        String candidate = text.substring(0, cursor) + s;
+                        if (candidate.endsWith(rule.pattern)) {
+                            String rep = rule.replace == null ? "" : rule.replace;
+                            int oldCursor = cursor;
+                            pushUndo();
+                            text = text.substring(0, oldCursor - removeBefore) + rep + text.substring(oldCursor);
+                            commitEdit(oldCursor - removeBefore + rep.length());
+                            if (rep.length() == 1 && isIdentChar(rep.charAt(0))) scheduleCompletions();
+                            return;
+                        }
+                    }
+                } else if ("literal".equals(rule.mode)) {
+                    if (s.equals(rule.pattern)) {
+                        s = rule.replace == null ? "" : rule.replace;
+                        break;
+                    }
+                } else if ("regex".equals(rule.mode)) {
+                    try {
+                        if (s.matches(rule.pattern)) {
+                            s = s.replaceAll(rule.pattern, rule.replace == null ? "" : rule.replace);
+                            break;
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+            if (s == null || s.isEmpty()) return;
+        }
         if (s.length() == 1 && !hasSelection() && handleTypeChar(s.charAt(0))) {
             if (isIdentChar(s.charAt(0))) scheduleCompletions();
             return;
@@ -798,9 +942,10 @@ public class CodeEditorView extends View {
             char next = cursor < text.length() ? text.charAt(cursor) : 0;
             boolean between = autoClosing && isOpenChar(prev) && next == matchingClose(prev);
             String baseIndent = leadingIndent(line);
-            String auto = NativeCore.autoIndent(text, cursor, tabSize, insertSpaces);
+            // 内部插件可关闭自动缩进（autoIndent: false）
+            String auto = pluginAutoIndent ? NativeCore.autoIndent(text, cursor, tabSize, insertSpaces) : "\n";
             ins = auto;
-            if (between) {
+            if (between && pluginAutoIndent) {
                 ins = auto + "\n" + baseIndent;
                 cursorAfter = cursor + auto.length();
             }
@@ -886,7 +1031,6 @@ public class CodeEditorView extends View {
     }
 
     private void deleteBeforeInternal(int count) {
-        dismissCompletions();
         if (hasSelection()) {
             pushUndo();
             text = text.substring(0, selStart) + text.substring(selEnd);
@@ -1913,8 +2057,8 @@ public class CodeEditorView extends View {
 
     private void scheduleCompletions() {
         handler.removeCallbacks(compRunnable);
-        // v5.2.0：把补全防抖从 160ms 降到 40ms，输入后几乎即时弹出，不再有“卡一下”的迟滞感。
-        handler.postDelayed(compRunnable, 40);
+        // v5.3.0：补全防抖 25ms，输入后几乎即时弹出
+        handler.postDelayed(compRunnable, 25);
     }
 
     private void dismissCompletions() {
@@ -1937,8 +2081,26 @@ public class CodeEditorView extends View {
         handler.removeCallbacks(compRunnable);
         if (!isFocused() || hasSelection() || composing) return;
         if (cursor > 0 && cursor <= text.length() && isIdentChar(text.charAt(cursor - 1))) {
-            handler.postDelayed(compRunnable, 40);
+            // 删除 / 编辑后立刻重算：补全不会删回去就消失
+            handler.postDelayed(compRunnable, 25);
+        } else if (isCompletionShowing()) {
+            dismissCompletions();
         }
+    }
+
+    /** 收藏 / 取消收藏当前补全项（星标点击与长按整行共用）。 */
+    private void toggleFavoriteItem(SuggestionAdapter.Item it) {
+        if (it == null || it.label == null || it.label.isEmpty()) return;
+        Prefs fp = prefsRef != null ? prefsRef : new Prefs(getContext());
+        boolean nowFav = fp.toggleFavorite(it.label, (it.snippet && it.body != null) ? it.body : "");
+        if (nowFav) {
+            String first = it.label.substring(0, 1);
+            Toast.makeText(getContext(), "已收藏语法「" + it.label + "」，输入 " + first + " 时优先显示", Toast.LENGTH_SHORT).show();
+        } else {
+            Toast.makeText(getContext(), "已取消收藏「" + it.label + "」", Toast.LENGTH_SHORT).show();
+        }
+        handler.removeCallbacks(compRunnable);
+        handler.post(this::showCompletions);
     }
 
     private boolean isCompletionShowing() {
@@ -2016,9 +2178,44 @@ public class CodeEditorView extends View {
         return out;
     }
 
+    /** 收藏项 → 补全列表项。收藏项永远排在最前面；label 命中前缀（不区分大小写）即可。 */
+    private List<SuggestionAdapter.Item> buildFavoriteCompletions(String prefix) {
+        List<SuggestionAdapter.Item> favs = new ArrayList<>();
+        if (prefsRef == null) return favs;
+        String low = prefix == null ? "" : prefix.toLowerCase();
+        if (low.isEmpty()) return favs;
+        for (Prefs.Favorite f : prefsRef.favoriteCompletions()) {
+            if (f == null || f.label == null || f.label.isEmpty()) continue;
+            if (!f.label.toLowerCase().startsWith(low)) continue;
+            if (f.label.equals(prefix)) continue;
+            SuggestionAdapter.Item it = new SuggestionAdapter.Item();
+            it.label = f.label;
+            it.detail = "★ 收藏";
+            it.glyph = "★";
+            it.color = 0xFFFFD54F;
+            it.favorite = true;
+            it.favoriteBody = f.body == null ? "" : f.body;
+            String body = it.favoriteBody;
+            if (!body.isEmpty() && !body.equals(f.label)) {
+                it.snippet = true;
+                it.body = body;
+            } else {
+                it.snippet = false;
+                it.body = null;
+            }
+            favs.add(it);
+        }
+        return favs;
+    }
+
     private List<SuggestionAdapter.Item> buildCompletions(String prefix) {
         List<SuggestionAdapter.Item> items = new ArrayList<>();
         Set<String> seen = new HashSet<>();
+        // 1) v5.3.0：收藏语法永远置顶（输入首字母 C 就能命中收藏的 cout）
+        for (SuggestionAdapter.Item fav : buildFavoriteCompletions(prefix)) {
+            if (seen.add(fav.label)) items.add(fav);
+        }
+        // 2) 语言片段
         for (Snippet sn : snippetsFor(lang)) {
             if (sn.label.startsWith(prefix) && !sn.label.equals(prefix) && seen.add(sn.label)) {
                 SuggestionAdapter.Item it = new SuggestionAdapter.Item();
@@ -2028,9 +2225,11 @@ public class CodeEditorView extends View {
                 it.color = 0xFFC586C0;
                 it.body = sn.body;
                 it.snippet = true;
+                it.favorite = prefsRef != null && prefsRef.isFavorite(sn.label);
                 items.add(it);
             }
         }
+        // 3) C++ 引擎给出的标识符 / 关键字补全
         String[] all = NativeCore.completions(text, cursor, lang, 24);
         for (String w : all) {
             if (w == null || w.isEmpty() || w.equals(prefix) || !seen.add(w)) continue;
@@ -2053,8 +2252,9 @@ public class CodeEditorView extends View {
                 it.color = 0xFF9CDCFE;
                 it.detail = "变量";
             }
+            it.favorite = prefsRef != null && prefsRef.isFavorite(w);
             items.add(it);
-            if (items.size() >= 10) break;
+            if (items.size() >= 14) break;
         }
         return items;
     }
@@ -2062,13 +2262,22 @@ public class CodeEditorView extends View {
     private void showCompletions() {
         if (!isFocused() || hasSelection() || composing) return;
         int[] w = NativeCore.wordAt(text, cursor);
-        if (w.length != 2 || w[1] < 2) {
+        if (w.length != 2 || w[1] < 1) {
             dismissCompletions();
             return;
         }
         compWordStart = w[0];
         String prefix = text.substring(compWordStart, cursor);
         List<SuggestionAdapter.Item> allItems = buildCompletions(prefix);
+        boolean hasFavorite = false;
+        for (SuggestionAdapter.Item it : allItems) {
+            if (it.favorite) { hasFavorite = true; break; }
+        }
+        // 普通补全仍要求至少输入 2 个字符（避免单字符乱弹）；收藏项支持首字母触发，插件可用 completionSingleChar 打开单字符普通补全。
+        if (prefix.length() < 2 && !hasFavorite && !pluginCompletionSingleChar) {
+            dismissCompletions();
+            return;
+        }
         if (allItems.isEmpty()) {
             dismissCompletions();
             return;
@@ -2101,8 +2310,16 @@ public class CodeEditorView extends View {
         compPopup.setHeight(popupH);
         compAdapter = new SuggestionAdapter(c, items);
         compAdapter.setSelectedIndex(0);
+        compAdapter.setOnFavoriteToggleListener(this::toggleFavoriteItem);
         compList.setAdapter(compAdapter);
         compList.setOnItemClickListener((parent, view, position, id) -> acceptCompletion(position));
+        compList.setOnItemLongClickListener((parent, view, position, id) -> {
+            if (position >= 0 && position < compItems.size()) {
+                toggleFavoriteItem(compItems.get(position));
+                return true;
+            }
+            return false;
+        });
         int line = lineOfOffset(cursor);
         float cx = xAtOffset(line, cursor);
         float top = lineTop(line);
@@ -2154,7 +2371,7 @@ public class CodeEditorView extends View {
         while (i < to) {
             char ch = text.charAt(i);
             if (ch == '\t') {
-                float tabW = charWidth * tabSize;
+                float tabW = (spaceWidth > 0f ? spaceWidth : charWidth) * Math.max(1, tabSize);
                 float rel = x - (gutterWidth - scrollX);
                 if (rel < 0) rel = 0;
                 x = gutterWidth - scrollX + ((float) Math.floor(rel / tabW) + 1f) * tabW;
@@ -2185,15 +2402,19 @@ public class CodeEditorView extends View {
         int i = ls;
         while (i < le) {
             float w;
+            int step = 1;
             if (text.charAt(i) == '\t') {
-                float tabW = charWidth * tabSize;
+                float tabW = (spaceWidth > 0f ? spaceWidth : charWidth) * Math.max(1, tabSize);
                 w = ((float) Math.floor(cur / tabW) + 1f) * tabW - cur;
             } else {
-                w = pText.measureText(text, i, i + 1);
+                // v5.3.0：按 Unicode 码点取宽度，emoji / 代理对不再被拆成两个半字符导致点击与光标错位
+                step = Character.charCount(Character.codePointAt(text, i));
+                if (i + step > le) step = le - i;
+                w = pText.measureText(text, i, i + step);
             }
             if (target < cur + w / 2f) return safeOffset(i);
             cur += w;
-            i++;
+            i += Math.max(1, step);
         }
         return safeOffset(le);
     }
@@ -2258,7 +2479,7 @@ public class CodeEditorView extends View {
 
         if (!hasSelection() && cursorRow >= first && cursorRow <= last) {
             float top = rowTop(cursorRow);
-            pFill.setColor(Theme.LINE_HIGHLIGHT);
+            pFill.setColor(pluginLineHighlight != -1 ? pluginLineHighlight : Theme.LINE_HIGHLIGHT);
             canvas.drawRect(gutterWidth, top, rightLimit, top + lineHeightPx, pFill);
         }
 
@@ -2286,7 +2507,7 @@ public class CodeEditorView extends View {
             int sr = (sLine < lineToVisual.length) ? lineToVisual[sLine] : -1;
             int er = (eLine < lineToVisual.length) ? lineToVisual[eLine] : -1;
             if (sr >= 0 && er >= 0) {
-                pFill.setColor(Theme.SELECTION);
+                pFill.setColor(pluginSelection != -1 ? pluginSelection : Theme.SELECTION);
                 int r0 = Math.max(sr, first), r1 = Math.min(er, last);
                 for (int row = r0; row <= r1; row++) {
                     int l = visualToLine[row];
@@ -2349,7 +2570,7 @@ public class CodeEditorView extends View {
         // 行号 + 折叠箭头（固定在左侧，不随横向滚动）
         for (int row = first; row <= last; row++) {
             int l = visualToLine[row];
-            pLineNo.setColor(l == cursorLine ? Theme.GUTTER_FG_ACTIVE : Theme.GUTTER_FG);
+            pLineNo.setColor(gutterColor(l == cursorLine));
             float baseline = rowTop(row) + lineHeightPx * 0.76f;
             canvas.drawText(String.valueOf(l + 1), gutterWidth - 8 * density, baseline, pLineNo);
             if (hasFoldAt(l)) drawFoldArrow(canvas, rowTop(row), l);
@@ -2379,7 +2600,7 @@ public class CodeEditorView extends View {
             if (segS > cur) x = advanceX(cur, segS, x);
             if (segE > segS) {
                 if (x < rightLimit + 50) {
-                    pText.setColor(tt >= 0 && tt < Theme.TOKEN.length ? Theme.TOKEN[tt] : Theme.FG);
+                    pText.setColor(tokenColor(tt));
                     canvas.drawText(text, segS, segE, x, baseline, pText);
                 }
                 x = advanceX(segS, segE, x);
@@ -2443,7 +2664,7 @@ public class CodeEditorView extends View {
     }
 
     private void drawIndentGuides(Canvas canvas, int first, int last) {
-        float unit = charWidth * tabSize;
+        float unit = (spaceWidth > 0f ? spaceWidth : charWidth) * Math.max(1, tabSize);
         if (unit <= 0) return;
         float d = getResources().getDisplayMetrics().density;
         pFill.setColor(0xFF404040);
@@ -2541,7 +2762,7 @@ public class CodeEditorView extends View {
                 int segS = Math.max(ts, ls), segE = Math.min(te, le);
                 if (segS > cur) x += Math.min(rightEdge - x, (segS - cur) * charMini);
                 if (segE > segS) {
-                    int color = tt >= 0 && tt < Theme.TOKEN.length ? Theme.TOKEN[tt] : Theme.FG;
+                    int color = tokenColor(tt);
                     pMini.setColor((color & 0x00FFFFFF) | 0xCC000000);
                     float segW = Math.max(0.8f, (segE - segS) * charMini);
                     float x2 = Math.min(x + segW, rightEdge);

@@ -1,0 +1,53 @@
+VS Code PE License（MIT + No Cloud / 禁止云端部署条款）
+
+Copyright (c) 2026 zew (k1GIVGUF)
+Project: https://github.com/k1GIVGUF/vs-code-pe
+
+本协议由两部分组成：基础部分为 MIT License；附加部分为 No Cloud（禁止云端部署）条款。
+The License consists of the MIT License below plus the additional No Cloud condition.
+
+----------------------------------------------------------------------
+第一部分：MIT License
+----------------------------------------------------------------------
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+----------------------------------------------------------------------
+第二部分：No Cloud 附加条款（禁止云端部署）
+----------------------------------------------------------------------
+
+在遵守上述 MIT License 的前提下，还必须遵守以下附加条件：
+
+1. 允许：在个人设备上安装、本地运行、离线使用、学习研究、修改源码、二次开发，以及按本协议再分发源代码或未违反本条款的安装包（必须保留本协议全文）。
+2. 禁止：未经著作权人事先书面许可，不得将本软件或其衍生作品的全部或实质性部分，作为云端服务、在线 IDE、托管开发环境、SaaS / PaaS、远程开发 / 远程桌面服务、多租户服务、API 服务或任何基于服务器 / 云端的网络服务，向第三方提供代码编辑、编译、运行、调试、反编译、AI 编程代理等能力，无论免费还是收费。
+3. 禁止：不得将本软件或其衍生作品部署到云服务器、容器托管平台、Serverless 平台或类似云端基础设施上，供公众或第三方通过网络使用。
+4. 本附加条款不限制用户在自己拥有或合法控制的本地设备上使用本软件，也不限制在本地设备上运行本软件内置的离线工具链。
+5. 若本附加条款在适用法律下被认定为不可执行，则仅该部分无效，其余部分仍按 MIT License 执行。
+
+----------------------------------------------------------------------
+第三方组件 / Third-party components
+----------------------------------------------------------------------
+
+本软件包含或融合的第三方组件仍归其各自权利人所有，并适用其各自许可证，不因本协议而改变。包括但不限于：
+- JetBrains Mono 字体：SIL Open Font License 1.1，见 app/src/main/assets/fonts/OFL.txt
+- Operit AI 相关融合组件：见 docs/OPERIT_FUSION.md 与 docs/third_party/OPERIT_LICENSE.txt
+如本协议与第三方组件的许可证冲突，以该第三方许可证为准。
+
+----------------------------------------------------------------------
+说明：本协议是「MIT + No Cloud」自定义源码可用协议，并非 OSI 认可的开源许可证。

@@ -9,6 +9,8 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import org.json.JSONObject;
 
 /**
  * 用户自定义插件：自动扫描插件目录（应用私有 plugins/ 以及工作区 plugins/）中的
@@ -29,6 +31,10 @@ public class PluginManager {
         public String version = "";
         public String author = "";
         public String tags = "";
+        /** v5.3.0：内部插件（.vscm），可直接修改界面 / 输入方式 */
+        public boolean internal = false;
+        public boolean enabled = false;
+        public JSONObject manifest = null;
     }
 
     /** 插件模板 / 插件市场条目 */
@@ -64,6 +70,7 @@ public class PluginManager {
         if (lower.endsWith(".lua")) return "lua";
         if (lower.endsWith(".dart")) return "dart";
         if (lower.endsWith(".r")) return "r";
+        if (lower.endsWith(".vscm")) return "internal";
         return "plaintext";
     }
 
@@ -85,12 +92,17 @@ public class PluginManager {
             case "lua": return "Lua";
             case "dart": return "Dart";
             case "r": return "R";
+            case "internal": return "内部插件";
             default: return "纯文本";
         }
     }
 
     public static boolean isSupported(String lang) {
         return !"plaintext".equals(lang);
+    }
+
+    public static boolean isInternal(String lang) {
+        return "internal".equals(lang);
     }
 
     public static List<Plugin> scan(Context c, String workspaceRoot) {
@@ -101,20 +113,21 @@ public class PluginManager {
             File wsPlugins = new File(workspaceRoot, "plugins");
             if (wsPlugins.isDirectory()) dirs.add(wsPlugins);
         }
+        Set<String> enabledInternal = new Prefs(c).enabledInternalPlugins();
         for (File d : dirs) {
-            scanDir(d, out, 0);
+            scanDir(d, out, 0, enabledInternal);
         }
         return out;
     }
 
-    private static void scanDir(File dir, List<Plugin> out, int depth) {
+    private static void scanDir(File dir, List<Plugin> out, int depth, Set<String> enabledInternal) {
         if (depth > 2) return;
         File[] files = dir.listFiles();
         if (files == null) return;
         java.util.Arrays.sort(files, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
         for (File f : files) {
             if (f.isDirectory()) {
-                if (!f.getName().startsWith(".")) scanDir(f, out, depth + 1);
+                if (!f.getName().startsWith(".")) scanDir(f, out, depth + 1, enabledInternal);
                 continue;
             }
             String lang = langForFile(f.getName());
@@ -126,9 +139,46 @@ public class PluginManager {
             p.sourceDir = dir.getAbsolutePath();
             p.name = stripExt(f.getName());
             p.desc = "用户插件 · " + langDisplay(lang) + " · " + f.getName();
-            p.runnable = RuntimeEngine.isBuiltIn(lang) || "shell".equals(lang);
-            parseMeta(f, p);
+            p.runnable = RuntimeEngine.isBuiltIn(lang) || "shell".equals(lang) || "internal".equals(lang);
+            if ("internal".equals(lang)) {
+                // 内部插件：解析 JSON 清单；无效清单一律跳过并在扩展面板外忽略，避免安装坏插件影响启动。
+                String json = readSmallText(f, 256 * 1024);
+                if (json == null) continue;
+                String err = InternalPluginEngine.validate(json);
+                if (err != null) continue;
+                try {
+                    JSONObject o = new JSONObject(json);
+                    p.internal = true;
+                    p.manifest = o;
+                    p.name = o.optString("name", p.name);
+                    p.desc = o.optString("description", "内部插件 · 可修改界面与输入方式");
+                    p.version = o.optString("version", "");
+                    p.author = o.optString("author", "");
+                    p.tags = o.optString("tags", "");
+                    p.enabled = enabledInternal.contains(p.path);
+                } catch (Exception e) {
+                    continue;
+                }
+            } else {
+                parseMeta(f, p);
+            }
             out.add(p);
+        }
+    }
+
+    private static String readSmallText(File f, int limit) {
+        try (java.io.FileInputStream in = new java.io.FileInputStream(f);
+             ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[8192];
+            int n, total = 0;
+            while ((n = in.read(buf)) > 0) {
+                total += n;
+                if (total > limit) return null;
+                bos.write(buf, 0, n);
+            }
+            return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return null;
         }
     }
 
@@ -275,6 +325,13 @@ public class PluginManager {
                         + "            bad += 1\n"
                         + "print('未闭合括号:', len(stack) + bad)\n"
                         + "print('检查完成' if not stack and bad == 0 else '存在不匹配的括号')\n"));
+        // v5.3.0：内部插件模板（修改 UI / 输入方式）
+        t.add(new Template("内部插件 · 极简专注 UI", "隐藏活动栏与缩略图、改配色与行高、Tab 改为 2 空格，直接修改应用界面与输入",
+                "minimal_ui.vscm", "internal", InternalPluginEngine.sampleMinimal()));
+        t.add(new Template("内部插件 · 中文标点转英文", "输入中文标点自动转为代码标点，输入 -> 变 →，并开启单字符补全",
+                "input_rules.vscm", "internal", InternalPluginEngine.sampleInput()));
+        t.add(new Template("内部插件 · 状态栏与符号栏改造", "修改状态栏颜色与文字、隐藏面包屑、替换底部快捷符号栏",
+                "status_symbols.vscm", "internal", InternalPluginEngine.sampleStatus()));
         return t;
     }
 
@@ -376,7 +433,8 @@ public class PluginManager {
                             else if (lower.contains("#include") || lower.contains("std::cout")) { name = name + ".cpp"; lang = "cpp"; }
                             else if (lower.contains("def ") || lower.contains("import ")) { name = name + ".py"; lang = "python"; }
                             else if (lower.contains("function ") || lower.contains("console.log")) { name = name + ".js"; lang = "javascript"; }
-                            else throw new Exception("无法识别插件语言（请使用带 .py/.js/.sh/.java/.cpp 等扩展名的链接）");
+                            else if (lower.contains("\"vscmplugin\"") || lower.contains("'vscmplugin'")) { name = name + ".vscm"; lang = "internal"; }
+                            else throw new Exception("无法识别插件语言（请使用带 .py/.js/.sh/.java/.cpp/.vscm 等扩展名的链接）");
                         }
                         name = name.replaceAll("[^A-Za-z0-9._-]", "_");
                         File d = dir(c);

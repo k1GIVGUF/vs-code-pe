@@ -49,6 +49,7 @@ import android.widget.Toast;
 
 import com.vscodemobile.core.GitManager;
 import com.vscodemobile.core.HistoryStore;
+import com.vscodemobile.core.InternalPluginEngine;
 import com.vscodemobile.core.LanguagePackManager;
 import com.vscodemobile.core.NativeCore;
 import com.vscodemobile.core.PluginManager;
@@ -71,6 +72,7 @@ import com.vscodemobile.ui.TerminalPanelView;
 import com.vscodemobile.ui.WelcomeView;
 import com.vscodemobile.reverse.ReverseStudioActivity;
 import com.vscodemobile.ai.AiStudioView;
+import com.vscodemobile.util.Fonts;
 import com.vscodemobile.util.Theme;
 
 import org.json.JSONArray;
@@ -98,6 +100,7 @@ public class MainActivity extends Activity {
     private static final int REQ_TREE = 1002;
     private static final int REQ_SAVE_AS = 1003;
     private static final int REQ_PLUGIN_FILE = 1004;
+    private static final int REQ_FONT_FILE = 1005;
 
     private static final String[] LANG_IDS = {
             "plaintext", "cpp", "java", "python", "javascript", "json", "html", "css", "markdown", "shell", "properties",
@@ -118,6 +121,9 @@ public class MainActivity extends Activity {
 
     private FrameLayout root;
     private TextView titleView;
+    private LinearLayout statusBarView;
+    private TextView statusBranchView;
+    private InternalPluginEngine.Overlay pluginOverlay = new InternalPluginEngine.Overlay();
     private ActivityBarView activityBar;
     private SidebarView sidebar;
     private View scrim;
@@ -892,10 +898,12 @@ public class MainActivity extends Activity {
         statusBar.setGravity(Gravity.CENTER_VERTICAL);
         statusBar.setBackgroundColor(Theme.BG_STATUS);
         statusBar.setPadding(dp(8), 0, dp(8), 0);
+        statusBarView = statusBar;
 
         TextView branch = tv("工作区", 10, 0xFFFFFFFF);
         branch.setPadding(dp(2), 0, dp(8), 0);
         statusBar.addView(branch);
+        statusBranchView = branch;
 
         statusProblems = tv("错误 0  警告 0", 10, 0xFFFFFFFF);
         statusProblems.setPadding(dp(2), 0, dp(8), 0);
@@ -1063,7 +1071,7 @@ public class MainActivity extends Activity {
                 case "重做": editor.redo(); break;
                 case "保存": saveActive(false); break;
                 case "⇥":
-                    editor.insertText(prefs.insertSpaces() ? " ".repeat(Math.max(1, prefs.tabSize())) : "\t");
+                    editor.insertTab();
                     break;
                 case "↵": editor.insertText("\n"); break;
                 default: editor.insertText(sym); break;
@@ -1731,8 +1739,8 @@ public class MainActivity extends Activity {
         welcome.setVisibility(View.GONE);
         editor.setVisibility(View.VISIBLE);
         tabStrip.setVisibility(View.VISIBLE);
-        breadcrumb.setVisibility(View.VISIBLE);
-        if (symbolBar != null) symbolBar.setVisibility(prefs.symbolBar() ? View.VISIBLE : View.GONE);
+        breadcrumb.setVisibility(pluginOverlay != null && pluginOverlay.uiBool("hideBreadcrumb", false) ? View.GONE : View.VISIBLE);
+        if (symbolBar != null) symbolBar.setVisibility(symbolBarAllowed() ? View.VISIBLE : View.GONE);
         applyDockVisibility();
     }
 
@@ -1840,7 +1848,7 @@ public class MainActivity extends Activity {
         }
         statusPos.setText(pos);
         statusLang.setText(langDisplay(editor.getLang()));
-        statusSpaces.setText((prefs.insertSpaces() ? "空格: " : "制表符: ") + prefs.tabSize());
+        statusSpaces.setText((editor.isInsertSpacesEffective() ? "空格: " : "制表符: ") + editor.getTabSizeEffective());
         statusEncoding.setText("UTF-8");
         statusEol.setText(editor.isCrlf() ? "CRLF" : "LF");
     }
@@ -2401,10 +2409,26 @@ public class MainActivity extends Activity {
                     return;
                 }
                 String lang = PluginManager.langForFile(name);
+                if ("internal".equals(lang)) {
+                    String err = InternalPluginEngine.validate(content);
+                    if (err != null) {
+                        toast("内部插件清单无效：" + err);
+                        return;
+                    }
+                }
                 if (!PluginManager.isSupported(lang)) {
                     // 根据内容猜测扩展名
                     String lower = content.toLowerCase();
-                    if (lower.contains("def ") || lower.contains("print(")) name = name + ".py";
+                    if (lower.contains("\"vscmplugin\"") || lower.contains("'vscmplugin'")) {
+                        name = name + ".vscm";
+                        lang = "internal";
+                        String verr = InternalPluginEngine.validate(content);
+                        if (verr != null) {
+                            toast("内部插件清单无效：" + verr);
+                            return;
+                        }
+                    }
+                    else if (lower.contains("def ") || lower.contains("print(")) name = name + ".py";
                     else if (lower.contains("function ") || lower.contains("console.log")) name = name + ".js";
                     else if (lower.startsWith("#!") || lower.contains("echo ")) name = name + ".sh";
                     else if (lower.contains("public static void main")) name = name + ".java";
@@ -2415,12 +2439,16 @@ public class MainActivity extends Activity {
                 if (f == null) {
                     toast("导入失败");
                 } else {
+                    boolean isInternal = f.getName().toLowerCase().endsWith(".vscm");
+                    if (isInternal) prefs.setInternalPluginEnabled(f.getAbsolutePath(), true);
                     refreshPlugins();
-                    toast("已导入插件：" + f.getName());
+                    toast(isInternal ? "已导入并启用内部插件：" + f.getName() : "已导入插件：" + f.getName());
                 }
             } catch (Exception e) {
                 toast("导入失败：" + e.getMessage());
             }
+        } else if (requestCode == REQ_FONT_FILE) {
+            importFontFromUri(uri);
         }
     }
 
@@ -2583,6 +2611,29 @@ public class MainActivity extends Activity {
         cbDockRight.setChecked(prefs.dockRight());
         box.addView(cbDockRight);
 
+        // ---------- v5.3.0：字体与自由度（导入字体 / 自定义快捷符号 / 补全收藏） ----------
+        TextView freedomTitle = tv("字体与自由度（v5.3.0）", 12, 0xFF7CFC9A);
+        freedomTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        freedomTitle.setPadding(0, dp(12), 0, dp(2));
+        box.addView(freedomTitle);
+
+        final TextView fontLink = tv("编辑器字体：" + Fonts.displayName(prefs.editorFontPath()) + "…", 13, 0xFF4FC1FF);
+        fontLink.setPadding(0, dp(6), 0, dp(4));
+        fontLink.setOnClickListener(v -> showFontDialog());
+        box.addView(fontLink);
+
+        final TextView symbolLink = tv("底部快捷符号：自定义（当前 " + prefs.symbolBarItems().size() + " 个，也可长按符号栏）…", 13, 0xFF4FC1FF);
+        symbolLink.setPadding(0, dp(4), 0, dp(4));
+        symbolLink.setOnClickListener(v -> {
+            if (symbolBar != null) symbolBar.showCustomizeDialog();
+        });
+        box.addView(symbolLink);
+
+        final TextView favLink = tv("语法补全收藏：" + prefs.favoriteCompletions().size() + " 项（输入首字母优先置顶，补全列表点 ☆ 收藏）…", 13, 0xFF4FC1FF);
+        favLink.setPadding(0, dp(4), 0, dp(8));
+        favLink.setOnClickListener(v -> showCompletionFavoritesDialog());
+        box.addView(favLink);
+
         // ---------- v3.0：脚本 API 权限与工具链 ----------
         TextView apiTitle = tv("脚本 API（类 Termux:API · 悬浮窗 / 通知 / 震动 / 剪贴板）", 12, 0xFF7CFC9A);
         apiTitle.setTypeface(Typeface.DEFAULT_BOLD);
@@ -2725,6 +2776,7 @@ public class MainActivity extends Activity {
                     prefs.setDockRight(cbDockRight.isChecked());
                     editor.applyPrefs(prefs);
                     applyUiPrefs();
+                    if (symbolBar != null) symbolBar.reload();
                     updateStatus();
                     editor.invalidate();
                     if (layoutChanged) {
@@ -2738,6 +2790,7 @@ public class MainActivity extends Activity {
                     prefs.resetDefaults();
                     editor.applyPrefs(prefs);
                     applyUiPrefs();
+                    if (symbolBar != null) symbolBar.reload();
                     updateStatus();
                     editor.invalidate();
                     saveAll();
@@ -2752,6 +2805,226 @@ public class MainActivity extends Activity {
             WindowManager.LayoutParams lp = settingsDialog.getWindow().getAttributes();
             lp.height = (int) (getResources().getDisplayMetrics().heightPixels * 0.82f);
             settingsDialog.getWindow().setAttributes(lp);
+        }
+    }
+
+    // ================================================================ v5.3.0：字体 / 快捷符号 / 补全收藏
+
+    private File fontsDir() {
+        File d = new File(getFilesDir(), "fonts");
+        if (!d.exists()) d.mkdirs();
+        return d;
+    }
+
+    /** 字体选择：内置 JetBrains Mono（默认等宽）/ 系统字体 / 已导入的 TTF·OTF。 */
+    private void showFontDialog() {
+        final List<String> labels = new ArrayList<>();
+        final List<String> specs = new ArrayList<>();
+        String cur = prefs.editorFontPath();
+        addFontChoice(labels, specs, cur, "", "JetBrains Mono（内置等宽，默认）");
+        addFontChoice(labels, specs, cur, Fonts.SPEC_SYSTEM_MONO, "系统等宽字体");
+        addFontChoice(labels, specs, cur, Fonts.SPEC_SANS, "系统无衬线字体（非等宽）");
+        addFontChoice(labels, specs, cur, Fonts.SPEC_SERIF, "系统衬线字体（非等宽）");
+        File[] files = fontsDir().listFiles();
+        if (files != null) {
+            java.util.Arrays.sort(files, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+            for (File f : files) {
+                String n = f.getName().toLowerCase();
+                if (n.endsWith(".ttf") || n.endsWith(".otf") || n.endsWith(".ttc")) {
+                    addFontChoice(labels, specs, cur, f.getAbsolutePath(), "导入字体 · " + f.getName());
+                }
+            }
+        }
+        labels.add("＋ 导入字体文件（TTF / OTF / TTC）…");
+        specs.add("__import__");
+        new AlertDialog.Builder(this)
+                .setTitle("选择编辑器字体")
+                .setItems(labels.toArray(new String[0]), (d, which) -> {
+                    String spec = specs.get(which);
+                    if ("__import__".equals(spec)) {
+                        pickFontFile();
+                    } else {
+                        applyEditorFontSpec(spec);
+                    }
+                })
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    private void addFontChoice(List<String> labels, List<String> specs, String cur, String spec, String label) {
+        String c = cur == null ? "" : cur.trim();
+        boolean on = c.equals(spec) || (c.isEmpty() && spec.isEmpty());
+        labels.add((on ? "✓ " : "   ") + label);
+        specs.add(spec);
+    }
+
+    private void applyEditorFontSpec(String spec) {
+        prefs.setEditorFontPath(spec);
+        editor.applyPrefs(prefs);
+        editor.invalidate();
+        toast("编辑器字体：" + Fonts.displayName(spec));
+    }
+
+    private void pickFontFile() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        // 不用 EXTRA_MIME_TYPES 限定：部分文件选择器会把字体文件识别为 octet-stream，限定后反而选不到。
+        i.setType("*/*");
+        try {
+            startActivityForResult(i, REQ_FONT_FILE);
+        } catch (Exception e) {
+            toast("系统没有可用的文件选择器");
+        }
+    }
+
+    /** 复制用户选择的字体到应用私有 fonts/ 目录并立即启用。 */
+    private void importFontFromUri(Uri uri) {
+        try {
+            String display = queryDisplayName(uri);
+            if (display == null || display.trim().isEmpty()) display = "custom_font.ttf";
+            String lower = display.toLowerCase();
+            String ext = lower.endsWith(".otf") ? ".otf" : lower.endsWith(".ttc") ? ".ttc" : ".ttf";
+            byte[] data;
+            try (InputStream in = getContentResolver().openInputStream(uri);
+                 ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+                if (in == null) {
+                    toast("无法读取字体文件");
+                    return;
+                }
+                byte[] buf = new byte[8192];
+                int n, total = 0;
+                while ((n = in.read(buf)) > 0) {
+                    total += n;
+                    if (total > 16 * 1024 * 1024) {
+                        toast("字体文件过大（上限 16 MB）");
+                        return;
+                    }
+                    bos.write(buf, 0, n);
+                }
+                data = bos.toByteArray();
+            }
+            if (!Fonts.looksLikeFont(data)) {
+                toast("这不是有效的 TTF / OTF / TTC 字体文件");
+                return;
+            }
+            String base = display.replaceAll("\\.[Tt][Tt][Ff]$|\\.[Oo][Tt][Ff]$|\\.[Tt][Tt][Cc]$", "")
+                    .replaceAll("[^A-Za-z0-9._-]", "_");
+            if (base.isEmpty()) base = "custom_font";
+            File dest = new File(fontsDir(), base + ext);
+            if (dest.exists()) dest = new File(fontsDir(), base + "_" + System.currentTimeMillis() + ext);
+            try (FileOutputStream fos = new FileOutputStream(dest)) {
+                fos.write(data);
+                fos.flush();
+            }
+            // 先验证系统能解析该字体，避免导入后编辑区字体异常
+            try {
+                Typeface tf = Typeface.createFromFile(dest);
+                if (tf == null) throw new Exception("无法解析");
+            } catch (Throwable te) {
+                dest.delete();
+                toast("字体解析失败，文件可能已损坏或格式不受支持");
+                return;
+            }
+            applyEditorFontSpec(dest.getAbsolutePath());
+            toast("已导入并启用字体：" + dest.getName());
+        } catch (Exception e) {
+            toast("导入字体失败：" + (e.getMessage() == null ? "未知错误" : e.getMessage()));
+        }
+    }
+
+    /** 补全收藏管理：点击编辑 / 删除，顶部可手动新增（例如缩写 cout、内容 std::cout << | << std::endl;）。 */
+    private void showCompletionFavoritesDialog() {
+        final List<Prefs.Favorite> favs = prefs.favoriteCompletions();
+        String[] labels = new String[favs.size() + 1];
+        labels[0] = "＋ 新增语法收藏…";
+        for (int i = 0; i < favs.size(); i++) {
+            Prefs.Favorite f = favs.get(i);
+            String body = f.body == null ? "" : f.body.replace("\n", "↵");
+            labels[i + 1] = f.label + "  →  " + (body.isEmpty() ? "仅补全缩写" : body);
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("语法补全收藏（" + favs.size() + " 项 · 输入首字母优先置顶）")
+                .setItems(labels, (d, which) -> {
+                    if (which == 0) showEditFavoriteDialog(null);
+                    else showEditFavoriteDialog(favs.get(which - 1));
+                })
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    private void showEditFavoriteDialog(final Prefs.Favorite fav) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(10), dp(20), dp(4));
+
+        TextView l1 = tv("缩写（输入它时触发，例如 cout；只含字母 / 数字 / 下划线）", 12, 0xFF9A9A9A);
+        box.addView(l1);
+        final EditText etLabel = new EditText(this);
+        etLabel.setSingleLine(true);
+        etLabel.setTextSize(15);
+        etLabel.setHint("如 cout");
+        etLabel.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        if (fav != null) etLabel.setText(fav.label);
+        box.addView(etLabel, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView l2 = tv("插入内容（留空 = 只补全缩写；用 | 表示确认后光标位置，例如 std::cout << | << std::endl;）", 12, 0xFF9A9A9A);
+        l2.setPadding(0, dp(8), 0, 0);
+        box.addView(l2);
+        final EditText etBody = new EditText(this);
+        etBody.setTextSize(14);
+        etBody.setHint("留空则只插入缩写；支持多行代码，| 为光标落点");
+        etBody.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        etBody.setMinLines(3);
+        etBody.setGravity(Gravity.TOP | Gravity.START);
+        if (fav != null) etBody.setText(fav.body);
+        box.addView(etBody, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(110)));
+
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle(fav == null ? "新增语法收藏" : "编辑语法收藏 · " + fav.label)
+                .setView(box)
+                .setPositiveButton("保存", null)
+                .setNegativeButton("取消", null);
+        if (fav != null) b.setNeutralButton("删除", null);
+        final AlertDialog dlg = b.create();
+        dlg.show();
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String label = etLabel.getText().toString().trim();
+            if (!label.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+                toast("缩写需以字母或下划线开头，只能包含字母、数字、下划线");
+                return;
+            }
+            String body = etBody.getText().toString();
+            if (fav != null) {
+                // 如果改了缩写，删除旧项
+                List<Prefs.Favorite> cur = prefs.favoriteCompletions();
+                for (int i = cur.size() - 1; i >= 0; i--) {
+                    if (cur.get(i).label.equals(fav.label) || cur.get(i).label.equals(label)) cur.remove(i);
+                }
+                cur.add(new Prefs.Favorite(label, body));
+                prefs.saveFavoriteCompletions(cur);
+            } else {
+                List<Prefs.Favorite> cur = prefs.favoriteCompletions();
+                for (int i = cur.size() - 1; i >= 0; i--) {
+                    if (cur.get(i).label.equals(label)) cur.remove(i);
+                }
+                cur.add(new Prefs.Favorite(label, body));
+                prefs.saveFavoriteCompletions(cur);
+            }
+            dlg.dismiss();
+            toast("已保存收藏：" + label + "（输入 " + label.substring(0, 1) + " 时优先显示）");
+            showCompletionFavoritesDialog();
+        });
+        if (fav != null) {
+            dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+                List<Prefs.Favorite> cur = prefs.favoriteCompletions();
+                for (int i = cur.size() - 1; i >= 0; i--) {
+                    if (cur.get(i).label.equals(fav.label)) cur.remove(i);
+                }
+                prefs.saveFavoriteCompletions(cur);
+                dlg.dismiss();
+                toast("已删除收藏：" + fav.label);
+                showCompletionFavoritesDialog();
+            });
         }
     }
 
@@ -3013,6 +3286,10 @@ public class MainActivity extends Activity {
         c.add(new CmdDef("查看: 显示源代码管理", "Ctrl+Shift+G", () -> openSidebar(SidebarView.MODE_SOURCE)));
         c.add(new CmdDef("查看: 显示运行和调试", "", () -> openSidebar(SidebarView.MODE_RUN)));
         c.add(new CmdDef("查看: 显示扩展", "Ctrl+Shift+X", () -> openSidebar(SidebarView.MODE_EXTENSIONS)));
+        c.add(new CmdDef("查看: 选择编辑器字体…", "", this::showFontDialog));
+        c.add(new CmdDef("查看: 自定义快捷符号栏…", "", () -> { if (symbolBar != null) symbolBar.showCustomizeDialog(); }));
+        c.add(new CmdDef("编辑: 管理语法补全收藏…", "", this::showCompletionFavoritesDialog));
+        c.add(new CmdDef("扩展: 内部插件开发说明（改 UI / 输入方式）…", "", this::showInternalPluginDocs));
         c.add(new CmdDef("查看: 切换终端面板", "Ctrl+`", () -> togglePanel(TerminalPanelView.TAB_TERMINAL)));
         c.add(new CmdDef("查看: 显示问题面板", "", () -> togglePanel(TerminalPanelView.TAB_PROBLEMS)));
         c.add(new CmdDef("查看: 显示输出面板", "", () -> togglePanel(TerminalPanelView.TAB_OUTPUT)));
@@ -3259,7 +3536,10 @@ public class MainActivity extends Activity {
 
     private void applyUiPrefs() {
         applyDockVisibility();
-        if (symbolBar != null) symbolBar.setVisibility(prefs.symbolBar() && activeTab >= 0 ? View.VISIBLE : View.GONE);
+        if (symbolBar != null) {
+            symbolBar.reload();
+            symbolBar.setVisibility(symbolBarAllowed() ? View.VISIBLE : View.GONE);
+        }
         if (activityBar != null) activityBar.setSelected(prefs.fileDock() ? ActivityBarView.IDX_FILES : ActivityBarView.IDX_EXPLORER);
     }
 
@@ -5134,6 +5414,94 @@ public class MainActivity extends Activity {
         plugins.clear();
         plugins.addAll(PluginManager.scan(this, root));
         refreshLanguagePacks();
+        // v5.3.0：内部插件（.vscm）启用状态变化后，立即重算 UI / 输入补丁并应用到编辑器与主界面。
+        applyInternalPluginOverlay();
+    }
+
+    /** 汇总已启用的内部插件，应用界面覆盖并刷新编辑器中的输入规则 / 字体 / 配色。 */
+    private void applyInternalPluginOverlay() {
+        pluginOverlay = InternalPluginEngine.build(this, plugins);
+        if (editor != null) editor.setPluginOverlay(pluginOverlay);
+        applyPluginUiOverlay();
+    }
+
+    private boolean symbolBarAllowed() {
+        return prefs != null && prefs.symbolBar() && activeTab >= 0
+                && !(pluginOverlay != null && pluginOverlay.uiBool("hideSymbolBar", false));
+    }
+
+    private void applyPluginUiOverlay() {
+        if (pluginOverlay == null) pluginOverlay = new InternalPluginEngine.Overlay();
+        JSONObject ui = pluginOverlay.ui;
+        boolean hideActivity = pluginOverlay.uiBool("hideActivityBar", false);
+        if (activityBar != null) activityBar.setVisibility(hideActivity ? View.GONE : View.VISIBLE);
+        if (statusBarView != null) {
+            statusBarView.setVisibility(pluginOverlay.uiBool("hideStatusBar", false) ? View.GONE : View.VISIBLE);
+            statusBarView.setBackgroundColor(ui.has("statusBg") ? pluginOverlay.uiColor("statusBg", Theme.BG_STATUS) : Theme.BG_STATUS);
+        }
+        if (statusBranchView != null) {
+            statusBranchView.setText(pluginOverlay.uiString("statusText", "工作区"));
+        }
+        // 活动栏隐藏后把侧栏 / 全栈工作台贴到屏幕左边，避免留下 44dp 空洞
+        int left = hideActivity ? 0 : dp(44);
+        try {
+            if (scrim != null && scrim.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) scrim.getLayoutParams();
+                if (lp.leftMargin != left) { lp.leftMargin = left; scrim.setLayoutParams(lp); }
+            }
+            if (sidebar != null && sidebar.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) sidebar.getLayoutParams();
+                int sw = pluginOverlay.uiInt("sidebarWidth", prefs.sidebarWidth());
+                sw = Math.max(200, Math.min(380, sw));
+                int wpx = dp(sw);
+                if (lp.leftMargin != left || lp.width != wpx) { lp.leftMargin = left; lp.width = wpx; sidebar.setLayoutParams(lp); }
+            }
+            if (fullStackPanel != null && fullStackPanel.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) fullStackPanel.getLayoutParams();
+                if (lp.leftMargin != left) { lp.leftMargin = left; fullStackPanel.setLayoutParams(lp); }
+            }
+        } catch (Exception ignored) {
+        }
+        // 文件栏宽度 / 终端面板高度：插件覆盖值实时生效，禁用后回落到用户设置
+        try {
+            if (fileDock != null && fileDock.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) fileDock.getLayoutParams();
+                int dw = Math.max(76, Math.min(220, pluginOverlay.uiInt("dockWidth", prefs.dockWidth())));
+                int wpx = dp(dw);
+                if (lp.width != wpx) { lp.width = wpx; fileDock.setLayoutParams(lp); }
+            }
+            if (panel != null && panel.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) panel.getLayoutParams();
+                int ph = Math.max(110, Math.min(380, pluginOverlay.uiInt("panelHeight", prefs.panelHeight())));
+                int hpx = dp(ph);
+                if (lp.height != hpx) { lp.height = hpx; panel.setLayoutParams(lp); }
+            }
+        } catch (Exception ignored) {
+        }
+        if (fullStackGridBtn != null) {
+            fullStackGridBtn.setColorFilter(ui.has("accent") ? pluginOverlay.uiColor("accent", 0xFFCCCCCC) : 0xFFCCCCCC);
+        }
+        if (breadcrumb != null) {
+            breadcrumb.setTextColor(ui.has("accent") ? pluginOverlay.uiColor("accent", 0xFF9A9A9A) : 0xFF9A9A9A);
+            if (activeTab >= 0) breadcrumb.setVisibility(pluginOverlay.uiBool("hideBreadcrumb", false) ? View.GONE : View.VISIBLE);
+        }
+        // 内部插件可以临时接管底部快捷符号栏；禁用后恢复用户自己的自定义符号
+        if (symbolBar != null) {
+            JSONArray syms = ui.optJSONArray("symbolBar");
+            if (syms != null) {
+                List<String> list = new ArrayList<>();
+                for (int i = 0; i < syms.length(); i++) {
+                    String x = syms.optString(i, "");
+                    if (!x.isEmpty() && list.size() < 60) list.add(x);
+                }
+                symbolBar.setPluginSymbols(list.isEmpty() ? null : list);
+            } else {
+                symbolBar.setPluginSymbols(null);
+            }
+            symbolBar.reload();
+            symbolBar.setVisibility(symbolBarAllowed() ? View.VISIBLE : View.GONE);
+        }
+        if (editor != null) editor.invalidate();
     }
 
     private void refreshLanguagePacks() {
@@ -5242,6 +5610,14 @@ public class MainActivity extends Activity {
             return;
         }
         final PluginManager.Plugin plugin = p;
+        // v5.3.0：内部插件（.vscm）点击即启用 / 停用，立即修改界面与输入方式
+        if (plugin.internal) {
+            boolean now = !prefs.isInternalPluginEnabled(plugin.path);
+            prefs.setInternalPluginEnabled(plugin.path, now);
+            refreshPlugins();
+            toast(now ? "已启用内部插件：" + plugin.name : "已停用内部插件：" + plugin.name);
+            return;
+        }
         if ("shell".equals(plugin.lang)) {
             setPanelVisible(true);
             panel.showTab(TerminalPanelView.TAB_TERMINAL);
@@ -5307,11 +5683,15 @@ public class MainActivity extends Activity {
     }
 
     private void showPluginManagerDialog() {
+        int internalCount = 0;
+        for (PluginManager.Plugin x : plugins) if (x.internal) internalCount++;
         final String[] opts = {
                 "插件市场 / 示例插件库…",
                 "从网址下载安装插件…",
-                "导入本地插件文件…",
-                "创建全部示例插件（9 个，多语言）",
+                "导入本地插件文件（脚本/.vscm）…",
+                "创建全部示例插件（12 个：9 脚本 + 3 内部）",
+                "内部插件（.vscm）开发说明：改 UI / 改输入方式…",
+                "管理内部插件启用状态（" + internalCount + " 个）…",
                 "下载语言包…",
                 "刷新插件与语言包"
         };
@@ -5326,17 +5706,102 @@ public class MainActivity extends Activity {
                         case 3: {
                             int n = PluginManager.createSamples(this);
                             refreshPlugins();
-                            toast(n > 0 ? "已创建 " + n + " 个示例插件" : "示例插件已存在");
+                            toast(n > 0 ? "已创建 " + n + " 个示例插件（内部插件需在扩展面板点击启用）" : "示例插件已存在");
                             break;
                         }
-                        case 4: showLanguagePacksDialog(); break;
-                        case 5:
+                        case 4: showInternalPluginDocs(); break;
+                        case 5: showInternalPluginToggleDialog(); break;
+                        case 6: showLanguagePacksDialog(); break;
+                        case 7:
                             refreshPlugins();
                             toast("已刷新：" + plugins.size() + " 个插件");
                             break;
                     }
                 })
                 .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    /** 内部插件开发说明 + 一键安装三个示例。 */
+    private void showInternalPluginDocs() {
+        TextView msg = tv(InternalPluginEngine.docs(), 12, 0xFFD4D4D4);
+        msg.setTypeface(Fonts.bundledMono(this));
+        msg.setTextIsSelectable(true);
+        msg.setPadding(dp(16), dp(10), dp(16), dp(6));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(msg, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("内部插件开发说明（.vscm）")
+                .setView(sv)
+                .setPositiveButton("安装 3 个内部插件示例", (d, w) -> installInternalSamples())
+                .setNegativeButton("关闭", null)
+                .create();
+        dlg.show();
+        if (dlg.getWindow() != null) {
+            WindowManager.LayoutParams lp = dlg.getWindow().getAttributes();
+            lp.height = (int) (getResources().getDisplayMetrics().heightPixels * 0.78f);
+            dlg.getWindow().setAttributes(lp);
+        }
+    }
+
+    private void installInternalSamples() {
+        String[][] defs = {
+                {"minimal_ui.vscm", InternalPluginEngine.sampleMinimal()},
+                {"input_rules.vscm", InternalPluginEngine.sampleInput()},
+                {"status_symbols.vscm", InternalPluginEngine.sampleStatus()}
+        };
+        int installed = 0;
+        for (String[] d : defs) {
+            File f = PluginManager.installText(this, d[0], d[1]);
+            if (f != null) {
+                prefs.setInternalPluginEnabled(f.getAbsolutePath(), false); // 默认先不全部叠加，由用户在管理里按需启用
+                installed++;
+            }
+        }
+        refreshPlugins();
+        toast("已安装 " + installed + " 个内部插件示例，可在“管理内部插件”中启用");
+    }
+
+    /** 多选启用 / 停用内部插件。 */
+    private void showInternalPluginToggleDialog() {
+        final List<PluginManager.Plugin> internals = new ArrayList<>();
+        for (PluginManager.Plugin x : plugins) if (x.internal) internals.add(x);
+        if (internals.isEmpty()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("内部插件")
+                    .setMessage("还没有安装内部插件（.vscm）。\n\n可以在插件市场安装“内部插件”示例，或在“内部插件开发说明”中查看写法后导入自己的插件。")
+                    .setPositiveButton("打开插件市场", (d, w) -> showPluginMarketDialog())
+                    .setNeutralButton("安装 3 个示例", (d, w) -> installInternalSamples())
+                    .setNegativeButton("关闭", null)
+                    .show();
+            return;
+        }
+        String[] labels = new String[internals.size()];
+        final boolean[] checked = new boolean[internals.size()];
+        for (int i = 0; i < internals.size(); i++) {
+            PluginManager.Plugin x = internals.get(i);
+            checked[i] = prefs.isInternalPluginEnabled(x.path);
+            labels[i] = (checked[i] ? "● " : "○ ") + x.name + (x.version.isEmpty() ? "" : "  v" + x.version)
+                    + "\n" + x.desc;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("内部插件启用状态（点击勾选）")
+                .setMultiChoiceItems(labels, checked, (d, which, isChecked) -> checked[which] = isChecked)
+                .setPositiveButton("应用", (d, w) -> {
+                    for (int i = 0; i < internals.size(); i++) {
+                        prefs.setInternalPluginEnabled(internals.get(i).path, checked[i]);
+                    }
+                    refreshPlugins();
+                    int on = 0;
+                    for (boolean b : checked) if (b) on++;
+                    toast("已应用：" + on + " 个内部插件生效");
+                })
+                .setNeutralButton("全部停用", (d, w) -> {
+                    for (PluginManager.Plugin x : internals) prefs.setInternalPluginEnabled(x.path, false);
+                    refreshPlugins();
+                    toast("已停用全部内部插件，界面与输入已恢复");
+                })
+                .setNegativeButton("取消", null)
                 .show();
     }
 
@@ -5353,12 +5818,17 @@ public class MainActivity extends Activity {
                     final PluginManager.Template t = list.get(which);
                     new AlertDialog.Builder(this)
                             .setTitle("安装插件 " + t.name + "？")
-                            .setMessage("文件：" + t.fileName + "\n语言：" + PluginManager.langDisplay(t.lang)
-                                    + "\n说明：" + t.desc + "\n\n将写入应用插件目录，安装后可在扩展面板和命令面板中运行。")
+                            .setMessage("文件：" + t.fileName + "\n类型：" + PluginManager.langDisplay(t.lang)
+                                    + "\n说明：" + t.desc + "\n\n" + ("internal".equals(t.lang)
+                                    ? "这是内部插件：安装后立即启用，可直接修改界面配色 / 布局 / 符号栏与输入方式；可在扩展面板点击停用。"
+                                    : "将写入应用插件目录，安装后可在扩展面板和命令面板中运行。"))
                             .setPositiveButton("安装", (dd, ww) -> {
                                 File f = PluginManager.installTemplate(this, t, true);
+                                if (f != null && "internal".equals(t.lang)) {
+                                    prefs.setInternalPluginEnabled(f.getAbsolutePath(), true);
+                                }
                                 refreshPlugins();
-                                toast(f == null ? "安装失败" : "已安装插件：" + t.name);
+                                toast(f == null ? "安装失败" : ("已安装" + ("internal".equals(t.lang) ? "并启用" : "") + "插件：" + t.name));
                             })
                             .setNegativeButton("取消", null)
                             .show();

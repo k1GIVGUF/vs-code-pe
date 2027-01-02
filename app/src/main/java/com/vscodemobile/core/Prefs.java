@@ -4,9 +4,12 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
 
 /** 设置项：字号、缩进、编辑器增强开关、最近文件 */
 public final class Prefs {
@@ -77,6 +80,140 @@ public final class Prefs {
     private static int clampInt(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
     private static float clampFloat(float v, float lo, float hi) { return Math.max(lo, Math.min(hi, v)); }
 
+
+    // ================================================================ v5.3.0：字体 / 快捷符号 / 补全收藏 / 内部插件
+
+    /** 编辑器字体："" 或 "mono" 表示内置 JetBrains Mono；也支持 "sans" / "serif" / 导入字体的绝对路径。 */
+    public String editorFontPath() { return sp.getString("editor_font", ""); }
+    public void setEditorFontPath(String path) { sp.edit().putString("editor_font", path == null ? "" : path.trim()).apply(); }
+
+    public static final String[] DEFAULT_SYMBOLS = {
+            "⇥", "{}", "()", "[]", ";", ":", "=", "\"", "'", "<>", "->", "::", "#", "//", "/*",
+            "&&", "||", "==", "!=", "++", "--", "_", "*", "&", "!", "|", "~", "?", "↵"
+    };
+
+    /** 自定义底部快捷符号（仅符号区；撤销/重做/保存由工具栏固定提供）。 */
+    public List<String> symbolBarItems() {
+        List<String> out = new ArrayList<>();
+        String raw = sp.getString("symbol_bar_items", "");
+        if (raw == null || raw.isEmpty()) {
+            for (String x : DEFAULT_SYMBOLS) out.add(x);
+            return out;
+        }
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                String x = arr.optString(i, "");
+                if (!x.isEmpty()) out.add(x);
+            }
+        } catch (Exception ignored) {
+        }
+        if (out.isEmpty()) for (String x : DEFAULT_SYMBOLS) out.add(x);
+        return out;
+    }
+
+    public void setSymbolBarItems(List<String> items) {
+        JSONArray arr = new JSONArray();
+        if (items != null) {
+            for (String x : items) {
+                if (x != null && !x.isEmpty()) arr.put(x);
+            }
+        }
+        sp.edit().putString("symbol_bar_items", arr.toString()).apply();
+    }
+
+    public void resetSymbolBarItems() { sp.edit().remove("symbol_bar_items").apply(); }
+
+    /** 语法补全收藏项：label 为触发缩写，body 为插入内容（为空表示只插入 label；| 表示光标位置）。 */
+    public static class Favorite {
+        public String label;
+        public String body;
+        public Favorite(String label, String body) { this.label = label; this.body = body == null ? "" : body; }
+    }
+
+    public List<Favorite> favoriteCompletions() {
+        List<Favorite> out = new ArrayList<>();
+        try {
+            JSONArray arr = new JSONArray(sp.getString("completion_favorites", "[]"));
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                String label = o.optString("label", "").trim();
+                if (label.isEmpty()) continue;
+                out.add(new Favorite(label, o.optString("body", "")));
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    public void saveFavoriteCompletions(List<Favorite> list) {
+        JSONArray arr = new JSONArray();
+        if (list != null) {
+            for (Favorite f : list) {
+                if (f == null || f.label == null || f.label.trim().isEmpty()) continue;
+                try {
+                    JSONObject o = new JSONObject();
+                    o.put("label", f.label.trim());
+                    o.put("body", f.body == null ? "" : f.body);
+                    arr.put(o);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        sp.edit().putString("completion_favorites", arr.toString()).apply();
+    }
+
+    /** 收藏或取消收藏一条补全；返回 true 表示现在处于已收藏状态。 */
+    public boolean toggleFavorite(String label, String body) {
+        if (label == null || label.trim().isEmpty()) return false;
+        String l = label.trim();
+        List<Favorite> list = favoriteCompletions();
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).label.equals(l)) {
+                list.remove(i);
+                saveFavoriteCompletions(list);
+                return false;
+            }
+        }
+        list.add(new Favorite(l, body == null ? "" : body));
+        saveFavoriteCompletions(list);
+        return true;
+    }
+
+    public boolean isFavorite(String label) {
+        if (label == null) return false;
+        for (Favorite f : favoriteCompletions()) if (f.label.equals(label)) return true;
+        return false;
+    }
+
+    /** 已启用的内部插件绝对路径集合（.vscm：可改界面 / 输入规则 / 快捷键提示等）。 */
+    public Set<String> enabledInternalPlugins() {
+        Set<String> out = new HashSet<>();
+        try {
+            JSONArray arr = new JSONArray(sp.getString("internal_plugins_enabled", "[]"));
+            for (int i = 0; i < arr.length(); i++) {
+                String p = arr.optString(i, "");
+                if (!p.isEmpty()) out.add(p);
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    public boolean isInternalPluginEnabled(String path) {
+        return path != null && enabledInternalPlugins().contains(path);
+    }
+
+    public void setInternalPluginEnabled(String path, boolean enabled) {
+        if (path == null) return;
+        Set<String> set = enabledInternalPlugins();
+        if (enabled) set.add(path); else set.remove(path);
+        JSONArray arr = new JSONArray();
+        for (String p : set) arr.put(p);
+        sp.edit().putString("internal_plugins_enabled", arr.toString()).apply();
+    }
+
     public int sampleVersion() { return sp.getInt("sample_version", 0); }
     public void setSampleVersion(int v) { sp.edit().putInt("sample_version", v).apply(); }
 
@@ -89,6 +226,8 @@ public final class Prefs {
     public void resetDefaults() {
         sp.edit()
                 .putInt("font_size", 13)
+                .remove("editor_font")
+                .remove("symbol_bar_items")
                 .putInt("tab_size", 4)
                 .putBoolean("insert_spaces", true)
                 .putBoolean("minimap", true)

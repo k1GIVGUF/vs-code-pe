@@ -197,6 +197,8 @@ public class SidebarView extends LinearLayout {
         int color;
         String pluginPath;
         boolean isPlugin;
+        boolean pluginInternal;
+        boolean pluginEnabled;
         String packId;
         boolean packInstalled;
     }
@@ -1177,18 +1179,22 @@ public class SidebarView extends LinearLayout {
         extAll.clear();
         for (PluginManager.Plugin p : plugins) {
             ExtItem e = new ExtItem();
-            e.name = p.name;
-            e.publisher = "用户插件";
+            e.name = (p.internal ? (p.enabled ? "● " : "○ ") : "") + p.name;
+            e.publisher = p.internal ? "内部插件（可改 UI / 输入方式）" : "用户插件";
             e.desc = p.desc;
-            e.detail = "文件：" + p.path + "\n语言：" + PluginManager.langDisplay(p.lang)
+            e.detail = "文件：" + p.path + "\n类型：" + PluginManager.langDisplay(p.lang)
                     + (p.version.isEmpty() ? "" : "\n版本：" + p.version)
                     + (p.author.isEmpty() ? "" : "\n作者：" + p.author)
                     + (p.tags.isEmpty() ? "" : "\n标签：" + p.tags)
-                    + "\n状态：" + (p.runnable ? "可直接运行（内置运行时）" : "已识别；运行时需通过终端或下载语言包");
-            e.glyph = "PLG";
-            e.color = 0xFF007ACC;
+                    + "\n状态：" + (p.internal
+                    ? (p.enabled ? "已启用（正在修改界面 / 输入规则；点击按钮可停用）" : "未启用（点击按钮立即启用）")
+                    : (p.runnable ? "可直接运行（内置运行时）" : "已识别；运行时需通过终端或下载语言包"));
+            e.glyph = p.internal ? (p.enabled ? "ON" : "OFF") : "PLG";
+            e.color = p.internal ? (p.enabled ? 0xFF89D185 : 0xFFB0B0B0) : 0xFF007ACC;
             e.pluginPath = p.path;
             e.isPlugin = true;
+            e.pluginInternal = p.internal;
+            e.pluginEnabled = p.enabled;
             extAll.add(e);
         }
         for (LanguagePackManager.Pack p : LanguagePackManager.PACKS) {
@@ -1275,7 +1281,7 @@ public class SidebarView extends LinearLayout {
                         + "\n\n" + e.detail
                         + (e.isPlugin || e.packId != null ? "" : "\n\n状态：已内置并启用（离线可用）"));
         if (e.isPlugin) {
-            b.setPositiveButton("运行", (d, w) -> {
+            b.setPositiveButton(e.pluginInternal ? (e.pluginEnabled ? "停用" : "启用") : "运行", (d, w) -> {
                 if (listener != null) listener.onRunPlugin(e.pluginPath);
             });
             b.setNeutralButton("编辑", (d, w) -> {
