@@ -2,6 +2,7 @@ package com.vscodemobile.ui;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -40,7 +41,17 @@ public class ActivityBarView extends View {
     private float itemHeight;
     private float baseItemHeight;
     private float topPad;
+    private int pluginBg = -1;
+    private int pluginFg = -1;
     private OnSelectListener listener;
+
+    /** v5.3.1：内部插件模块配色覆盖；传 -1 恢复默认。 */
+    public void setPluginStyle(int bg, int fg) {
+        pluginBg = bg;
+        pluginFg = fg;
+        setBackgroundColor(bg == -1 ? 0xFF333333 : bg);
+        invalidate();
+    }
 
     public ActivityBarView(Context c) {
         this(c, null);
@@ -113,12 +124,14 @@ public class ActivityBarView extends View {
             float iconSize = Math.min(Theme.dpf(getContext(), 24), itemHeight * 0.58f);
             int size = (int) iconSize;
             d.setBounds((int) (cx - size / 2f), (int) (cy - size / 2f), (int) (cx + size / 2f), (int) (cy + size / 2f));
+            int selColor = pluginFg != -1 ? pluginFg : 0xFFFFFFFF;
+            int normColor = pluginFg != -1 ? Color.argb(165, Color.red(pluginFg), Color.green(pluginFg), Color.blue(pluginFg)) : 0xFF858585;
             if (i == selected && i != IDX_SETTINGS) {
-                d.setTint(0xFFFFFFFF);
-                pFill.setColor(0xFFFFFFFF);
+                d.setTint(selColor);
+                pFill.setColor(selColor);
                 canvas.drawRect(0, top + itemHeight * 0.16f, 2 * density, top + itemHeight * 0.84f, pFill);
             } else {
-                d.setTint(0xFF858585);
+                d.setTint(normColor);
             }
             d.draw(canvas);
             if (badges[i] > 0) {

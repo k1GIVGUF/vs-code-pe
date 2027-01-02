@@ -2,6 +2,7 @@ package com.vscodemobile.ui;
 
 import android.app.AlertDialog;
 import android.content.Context;
+import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.text.InputType;
 import android.view.Gravity;
@@ -39,6 +40,16 @@ public class SymbolBarView extends HorizontalScrollView {
     private Listener listener;
     private final int d;
     private List<String> pluginSymbols = null; // 非 null 时由内部插件接管符号区
+    private int pluginBg = -1;
+    private int pluginFg = -1;
+
+    /** v5.3.1：内部插件模块配色覆盖；传 -1 恢复默认。 */
+    public void setPluginStyle(int bg, int fg) {
+        pluginBg = bg;
+        pluginFg = fg;
+        setBackgroundColor(bg == -1 ? 0xFF252526 : bg);
+        buildRow();
+    }
 
     private int dp(int v) {
         return v * d;
@@ -79,6 +90,7 @@ public class SymbolBarView extends HorizontalScrollView {
 
     private void buildRow() {
         removeAllViews();
+        setBackgroundColor(pluginBg == -1 ? 0xFF252526 : pluginBg);
         Context c = getContext();
         LinearLayout row = new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -107,14 +119,25 @@ public class SymbolBarView extends HorizontalScrollView {
     private TextView makeChip(Context c, final String sym, boolean action) {
         TextView tv = new TextView(c);
         tv.setText(sym);
-        tv.setTextColor(action ? 0xFF9CDCFE : 0xFFE0E0E0);
+        int fg = pluginFg != -1 ? pluginFg : (action ? 0xFF9CDCFE : 0xFFE0E0E0);
+        tv.setTextColor(fg);
         tv.setTextSize(11.5f);
         // v5.3.0：符号栏统一使用内置 JetBrains Mono，避免符号宽窄不一、与编辑区字体不一致。
         tv.setTypeface(Fonts.bundledMono(c));
         tv.setGravity(Gravity.CENTER);
         tv.setPadding(dp(9), dp(4), dp(9), dp(4));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFF2D2D30);
+        int chipColor = 0xFF2D2D30;
+        if (pluginBg != -1) {
+            int a = Color.alpha(pluginBg);
+            if (a == 0) {
+                chipColor = 0x332D2D30;
+            } else {
+                chipColor = Color.argb(Math.max(a, 200), Math.min(255, Color.red(pluginBg) + 22),
+                        Math.min(255, Color.green(pluginBg) + 22), Math.min(255, Color.blue(pluginBg) + 22));
+            }
+        }
+        bg.setColor(chipColor);
         bg.setStroke(1, 0xFF3C3C3C);
         bg.setCornerRadius(d * 5);
         tv.setBackground(bg);

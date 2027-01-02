@@ -50,6 +50,8 @@ public class TerminalPanelView extends LinearLayout {
     private final HorizontalScrollView chipsRow;
     private EditText input;
     private final TextView prompt;
+    private LinearLayout headerBar;
+    private int pluginBg = -1;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final List<String> history = new ArrayList<>();
     private int histPos = 0;
@@ -67,6 +69,17 @@ public class TerminalPanelView extends LinearLayout {
     private String debugText = "调试控制台\n\n未启动调试会话。\n\n当前版本未接入 DAP 调试器，无法设置断点或单步执行。\n可在「运行和调试」中通过终端运行 Shell 脚本。\n";
     private String outputText = "VS Code PE · 输出\n";
 
+    /** v5.3.1：内部插件模块背景色覆盖；传 -1 恢复默认。 */
+    public void setPluginStyle(int bg) {
+        pluginBg = bg;
+        int c = bg == -1 ? 0xFF1E1E1E : bg;
+        setBackgroundColor(c);
+        if (scroll != null) scroll.setBackgroundColor(c);
+        if (chipsRow != null) chipsRow.setBackgroundColor(c);
+        if (headerBar != null) headerBar.setBackgroundColor(bg == -1 ? 0xFF252526 : bg);
+        if (inputRow != null) inputRow.setBackgroundColor(bg == -1 ? 0xFF252526 : bg);
+    }
+
     public TerminalPanelView(Context c) {
         this(c, null);
     }
@@ -77,6 +90,7 @@ public class TerminalPanelView extends LinearLayout {
         setBackgroundColor(0xFF1E1E1E);
 
         LinearLayout header = new LinearLayout(c);
+        headerBar = header;
         header.setOrientation(HORIZONTAL);
         header.setBackgroundColor(0xFF252526);
         header.setGravity(Gravity.CENTER_VERTICAL);

@@ -1,16 +1,23 @@
 package com.vscodemobile.core;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import org.json.JSONObject;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 /**
  * 用户自定义插件：自动扫描插件目录（应用私有 plugins/ 以及工作区 plugins/）中的
@@ -35,6 +42,10 @@ public class PluginManager {
         public boolean internal = false;
         public boolean enabled = false;
         public JSONObject manifest = null;
+        /** v5.4.0：ZIP 插件包 / 目录插件包根目录（单文件插件为 null） */
+        public String packageDir = null;
+        /** v5.4.0：是否来自插件包（ZIP / 目录） */
+        public boolean packaged = false;
     }
 
     /** 插件模板 / 插件市场条目 */
@@ -120,16 +131,34 @@ public class PluginManager {
         return out;
     }
 
+    /** v5.4.0：可直接作为插件包入口的候选文件名（按优先级）。 */
+    private static final String[] PREFERRED_ENTRIES = {
+            "index.js", "main.js", "plugin.js", "index.mjs", "main.mjs",
+            "index.sh", "main.sh", "plugin.sh", "run.sh",
+            "index.cpp", "main.cpp", "plugin.cpp", "main.cc", "main.cxx",
+            "index.py", "main.py", "plugin.py", "index.java", "main.java",
+            "index.vscm", "plugin.vscm", "ui.vscm", "manifest.vscm"
+    };
+
     private static void scanDir(File dir, List<Plugin> out, int depth, Set<String> enabledInternal) {
-        if (depth > 2) return;
+        if (depth > 3) return;
+        // v5.4.0：子目录先按“插件包”识别（有 plugin.json / manifest.json 或标准入口文件时只注册一个插件）
+        if (depth >= 1) {
+            Plugin pkg = scanPackageDir(dir, enabledInternal);
+            if (pkg != null) {
+                out.add(pkg);
+                return;
+            }
+        }
         File[] files = dir.listFiles();
         if (files == null) return;
-        java.util.Arrays.sort(files, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+        Arrays.sort(files, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
         for (File f : files) {
             if (f.isDirectory()) {
                 if (!f.getName().startsWith(".")) scanDir(f, out, depth + 1, enabledInternal);
                 continue;
             }
+            if (f.getName().startsWith(".")) continue;
             String lang = langForFile(f.getName());
             if ("plaintext".equals(lang)) continue;
             Plugin p = new Plugin();
@@ -141,7 +170,6 @@ public class PluginManager {
             p.desc = "用户插件 · " + langDisplay(lang) + " · " + f.getName();
             p.runnable = RuntimeEngine.isBuiltIn(lang) || "shell".equals(lang) || "internal".equals(lang);
             if ("internal".equals(lang)) {
-                // 内部插件：解析 JSON 清单；无效清单一律跳过并在扩展面板外忽略，避免安装坏插件影响启动。
                 String json = readSmallText(f, 256 * 1024);
                 if (json == null) continue;
                 String err = InternalPluginEngine.validate(json);
@@ -163,6 +191,156 @@ public class PluginManager {
                 parseMeta(f, p);
             }
             out.add(p);
+        }
+    }
+
+    /** 按内容猜测脚本语言（用于无扩展名或 manifest 指定无扩展名入口的插件）。 */
+    public static String detectLangByContent(String content, String fileName) {
+        String name = fileName == null ? "" : fileName.toLowerCase();
+        String lang = langForFile(name);
+        if (!"plaintext".equals(lang)) return lang;
+        String lower = content == null ? "" : content.toLowerCase();
+        if (lower.startsWith("#!") && lower.contains("python")) return "python";
+        if (lower.startsWith("#!") && (lower.contains("node") || lower.contains("deno") || lower.contains("bun"))) return "javascript";
+        if (lower.startsWith("#!") || lower.contains("#!/system/bin/sh")) return "shell";
+        if (lower.contains("public static void main") || lower.contains("system.out.println")) return "java";
+        if (lower.contains("#include") || lower.contains("std::cout") || lower.contains("using namespace std")) return "cpp";
+        if (lower.contains("\"vscmplugin\"") || lower.contains("'vscmplugin'")) return "internal";
+        if (lower.contains("console.log") || lower.contains("function ") || lower.contains("var ") || lower.contains("const ")) return "javascript";
+        if (lower.contains("def ") || lower.contains("import ")) return "python";
+        return "plaintext";
+    }
+
+    private static File findManifest(File dir) {
+        for (String n : new String[]{"plugin.json", "manifest.json"}) {
+            File f = new File(dir, n);
+            if (f.isFile()) return f;
+        }
+        return null;
+    }
+
+    /** 在目录中找主入口：优先标准入口名，其次 *.vscm，最后任意受支持的脚本。 */
+    private static File findPackageEntry(File dir) {
+        for (String n : PREFERRED_ENTRIES) {
+            File f = new File(dir, n);
+            if (f.isFile()) return f;
+        }
+        File[] files = dir.listFiles();
+        if (files == null) return null;
+        Arrays.sort(files, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+        for (File f : files) {
+            if (f.isFile() && !f.getName().startsWith(".") && "internal".equals(langForFile(f.getName()))) return f;
+        }
+        for (File f : files) {
+            if (f.isFile() && !f.getName().startsWith(".") && isSupported(langForFile(f.getName()))) return f;
+        }
+        return null;
+    }
+
+    /** v5.4.0：把一个子目录按插件包解析；目录不是有效插件包时返回 null。 */
+    private static Plugin scanPackageDir(File dir, Set<String> enabledInternal) {
+        try {
+            File manifestFile = findManifest(dir);
+            JSONObject manifest = null;
+            if (manifestFile != null) {
+                String mj = readSmallText(manifestFile, 64 * 1024);
+                if (mj != null) {
+                    try { manifest = new JSONObject(mj); } catch (Exception ignored) { }
+                }
+            }
+            // plugin.json 本身写成 .vscm 内容时也接受
+            if (manifest != null && manifest.has("vscmPlugin")) {
+                File f = manifestFile;
+                String json = readSmallText(f, 256 * 1024);
+                if (json == null || InternalPluginEngine.validate(json) != null) return null;
+                JSONObject o = new JSONObject(json);
+                Plugin p = new Plugin();
+                p.path = f.getAbsolutePath();
+                p.fileName = f.getName();
+                p.lang = "internal";
+                p.internal = true;
+                p.manifest = o;
+                p.runnable = true;
+                p.packageDir = dir.getAbsolutePath();
+                p.packaged = true;
+                p.sourceDir = dir.getAbsolutePath();
+                p.name = o.optString("name", dir.getName());
+                p.desc = o.optString("description", "插件包 · 内部插件（可改 UI / 输入方式）");
+                p.version = o.optString("version", "");
+                p.author = o.optString("author", "");
+                p.tags = o.optString("tags", "");
+                p.enabled = enabledInternal.contains(p.path);
+                return p;
+            }
+            File entry = null;
+            boolean manifestInternal = false;
+            if (manifest != null) {
+                String mainRel = manifest.optString("main", manifest.optString("entry", "")).trim();
+                if (!mainRel.isEmpty()) {
+                    mainRel = mainRel.replace('\\', '/');
+                    if (!mainRel.startsWith("/") && !mainRel.contains("..")) {
+                        File mf = new File(dir, mainRel);
+                        try {
+                            String canonDir = dir.getCanonicalPath();
+                            String canonMain = mf.getCanonicalPath();
+                            if (canonMain.startsWith(canonDir + File.separator) && mf.isFile()) entry = mf;
+                        } catch (Exception ignored) { }
+                    }
+                }
+                manifestInternal = "internal".equalsIgnoreCase(manifest.optString("type", ""))
+                        || "vscm".equalsIgnoreCase(manifest.optString("type", ""));
+            }
+            if (entry == null) entry = findPackageEntry(dir);
+            if (entry == null) return null;
+            String lang = langForFile(entry.getName());
+            String content = readSmallText(entry, 256 * 1024);
+            if ("plaintext".equals(lang) && content != null) lang = detectLangByContent(content, entry.getName());
+            if (manifestInternal && !"internal".equals(lang)) lang = "internal";
+            if (!isSupported(lang)) return null;
+            if ("internal".equals(lang)) {
+                if (content == null) return null;
+                String err = InternalPluginEngine.validate(content);
+                if (err != null) return null;
+                JSONObject o = new JSONObject(content);
+                Plugin p = new Plugin();
+                p.path = entry.getAbsolutePath();
+                p.fileName = entry.getName();
+                p.lang = "internal";
+                p.internal = true;
+                p.manifest = o;
+                p.runnable = true;
+                p.packageDir = dir.getAbsolutePath();
+                p.packaged = true;
+                p.sourceDir = dir.getAbsolutePath();
+                p.name = o.optString("name", dir.getName());
+                p.desc = o.optString("description", "插件包 · 内部插件（可改 UI / 输入方式）");
+                p.version = o.optString("version", "");
+                p.author = o.optString("author", "");
+                p.tags = o.optString("tags", "");
+                p.enabled = enabledInternal.contains(p.path);
+                return p;
+            }
+            Plugin p = new Plugin();
+            p.path = entry.getAbsolutePath();
+            p.fileName = entry.getName();
+            p.lang = lang;
+            p.packageDir = dir.getAbsolutePath();
+            p.packaged = true;
+            p.sourceDir = dir.getAbsolutePath();
+            p.name = dir.getName();
+            p.desc = "插件包 · " + langDisplay(lang) + " · " + entry.getName();
+            p.runnable = RuntimeEngine.isBuiltIn(lang) || "shell".equals(lang);
+            if (content != null) parseMetaFromText(content, p);
+            if (manifest != null) {
+                if (!manifest.optString("name", "").trim().isEmpty()) p.name = manifest.optString("name", "").trim();
+                if (!manifest.optString("description", "").trim().isEmpty()) p.desc = manifest.optString("description", "").trim();
+                if (!manifest.optString("version", "").trim().isEmpty()) p.version = manifest.optString("version", "").trim();
+                if (!manifest.optString("author", "").trim().isEmpty()) p.author = manifest.optString("author", "").trim();
+                if (!manifest.optString("tags", "").trim().isEmpty()) p.tags = manifest.optString("tags", "").trim();
+            }
+            return p;
+        } catch (Exception e) {
+            return null;
         }
     }
 
@@ -188,37 +366,36 @@ public class PluginManager {
     }
 
     private static void parseMeta(File f, Plugin p) {
+        String text = readSmallText(f, 8192);
+        if (text != null) parseMetaFromText(text, p);
+    }
+
+    private static void parseMetaFromText(String text, Plugin p) {
         try {
-            byte[] data = new byte[(int) Math.min(f.length(), 8192)];
-            try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
-                int n = in.read(data);
-                if (n <= 0) return;
-                String text = new String(data, 0, n, StandardCharsets.UTF_8);
-                String[] lines = text.split("\n", 30);
-                for (int i = 0; i < Math.min(lines.length, 20); i++) {
-                    String line = lines[i].trim();
-                    if (line.isEmpty()) continue;
-                    boolean comment = line.startsWith("#") || line.startsWith("//") || line.startsWith("/*") || line.startsWith("*") || line.startsWith("--");
-                    if (!comment && i > 2) break;
-                    String body = line.replaceFirst("^(#+|//+|/\\*+|\\*+|--+)\\s*", "").trim();
-                    if (body.startsWith("@name")) {
-                        String v = afterColon(body);
-                        if (!v.isEmpty()) p.name = v;
-                    } else if (body.startsWith("@desc") || body.startsWith("@description")) {
-                        String v = afterColon(body);
-                        if (!v.isEmpty()) p.desc = v + " · " + langDisplay(p.lang);
-                    } else if (body.startsWith("@version")) {
-                        p.version = afterColon(body);
-                    } else if (body.startsWith("@author")) {
-                        p.author = afterColon(body);
-                    } else if (body.startsWith("@tags")) {
-                        p.tags = afterColon(body);
-                    } else if (body.startsWith("@lang")) {
-                        String v = afterColon(body).toLowerCase();
-                        if (isSupported(v)) {
-                            p.lang = v;
-                            p.runnable = RuntimeEngine.isBuiltIn(v) || "shell".equals(v);
-                        }
+            String[] lines = text.split("\n", 30);
+            for (int i = 0; i < Math.min(lines.length, 20); i++) {
+                String line = lines[i].trim();
+                if (line.isEmpty()) continue;
+                boolean comment = line.startsWith("#") || line.startsWith("//") || line.startsWith("/*") || line.startsWith("*") || line.startsWith("--");
+                if (!comment && i > 2) break;
+                String body = line.replaceFirst("^(#+|//+|/\\*+|\\*+|--+)\\s*", "").trim();
+                if (body.startsWith("@name")) {
+                    String v = afterColon(body);
+                    if (!v.isEmpty()) p.name = v;
+                } else if (body.startsWith("@desc") || body.startsWith("@description")) {
+                    String v = afterColon(body);
+                    if (!v.isEmpty()) p.desc = v + " · " + langDisplay(p.lang);
+                } else if (body.startsWith("@version")) {
+                    p.version = afterColon(body);
+                } else if (body.startsWith("@author")) {
+                    p.author = afterColon(body);
+                } else if (body.startsWith("@tags")) {
+                    p.tags = afterColon(body);
+                } else if (body.startsWith("@lang")) {
+                    String v = afterColon(body).toLowerCase();
+                    if (isSupported(v)) {
+                        p.lang = v;
+                        p.runnable = RuntimeEngine.isBuiltIn(v) || "shell".equals(v);
                     }
                 }
             }
@@ -234,8 +411,28 @@ public class PluginManager {
     }
 
     public static boolean delete(Plugin p) {
-        if (p == null || p.path == null) return false;
+        if (p == null) return false;
+        if (p.packageDir != null && !p.packageDir.isEmpty()) {
+            File dir = new File(p.packageDir);
+            // 只允许删除 plugins 目录下的插件包目录，避免误删工作区
+            File parent = dir.getParentFile();
+            if (dir.isDirectory() && parent != null && "plugins".equals(parent.getName())) {
+                return deleteRecursive(dir);
+            }
+        }
+        if (p.path == null) return false;
         return new File(p.path).delete();
+    }
+
+    private static boolean deleteRecursive(File f) {
+        if (f == null || !f.exists()) return true;
+        if (f.isDirectory()) {
+            File[] fs = f.listFiles();
+            if (fs != null) {
+                for (File c : fs) deleteRecursive(c);
+            }
+        }
+        return f.delete();
     }
 
     /** 插件模板库：覆盖 Python / JavaScript / Shell / Java / C++ 等多种语言 */
@@ -332,6 +529,11 @@ public class PluginManager {
                 "input_rules.vscm", "internal", InternalPluginEngine.sampleInput()));
         t.add(new Template("内部插件 · 状态栏与符号栏改造", "修改状态栏颜色与文字、隐藏面包屑、替换底部快捷符号栏",
                 "status_symbols.vscm", "internal", InternalPluginEngine.sampleStatus()));
+        // v5.3.1：背景图与模块尺寸配色
+        t.add(new Template("内部插件 · 自定义背景图", "启用后选择本地图片作为编辑器背景，可调透明度、压暗、填充方式与作用范围",
+                "background_image.vscm", "internal", InternalPluginEngine.sampleBackground()));
+        t.add(new Template("内部插件 · 模块尺寸与配色", "逐个自定义标题栏 / 活动栏 / 文件栏 / 标签栏 / 符号栏 / 状态栏 / 侧栏 / 终端的大小与颜色",
+                "module_style.vscm", "internal", InternalPluginEngine.sampleModules()));
         return t;
     }
 
@@ -361,11 +563,28 @@ public class PluginManager {
         }
     }
 
-    /** 把一段插件源码写入插件目录（导入本地文件用） */
+    /** 文件名净化：保留中文等 Unicode 字母数字，只去掉路径分隔符与非法字符。 */
+    public static String safeName(String fileName) {
+        if (fileName == null) return "plugin.txt";
+        String n = fileName.trim().replace('\\', '/');
+        int slash = n.lastIndexOf('/');
+        if (slash >= 0) n = n.substring(slash + 1);
+        n = n.replaceAll("[\\u0000-\\u001f:*?\"<>|]", "_");
+        n = n.replaceAll("^[. ]+|[. ]+$", "");
+        if (n.isEmpty()) n = "plugin.txt";
+        if (n.length() > 80) {
+            int dot = n.lastIndexOf('.');
+            String ext = (dot > 0 && n.length() - dot <= 10) ? n.substring(dot) : "";
+            n = n.substring(0, 80 - ext.length()) + ext;
+        }
+        return n;
+    }
+
+    /** 把一段插件源码写入插件目录（导入本地文件 / 创建插件用） */
     public static File installText(Context c, String fileName, String content) {
         File d = dir(c);
         if (!d.exists()) d.mkdirs();
-        String name = fileName == null ? "plugin.txt" : fileName.replaceAll("[^A-Za-z0-9._-]", "_");
+        String name = safeName(fileName == null ? "plugin.txt" : fileName);
         File f = new File(d, name);
         try (FileOutputStream fos = new FileOutputStream(f)) {
             fos.write(content.getBytes(StandardCharsets.UTF_8));
@@ -373,6 +592,180 @@ public class PluginManager {
             return f;
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    /** v5.4.0：在屏幕上创建新插件（JavaScript / Shell / C++ / 内部 UI 插件）。 */
+    public static File createPlugin(Context c, String displayName, String lang) {
+        String raw = displayName == null ? "" : displayName.trim();
+        if (raw.isEmpty()) raw = "我的插件";
+        String base = safeName(raw);
+        int dot = base.lastIndexOf('.');
+        if (dot > 0) base = base.substring(0, dot);
+        String name = raw.replace("\n", " ").replace("\"", "'");
+        String ext, content;
+        switch (lang) {
+            case "javascript":
+                ext = ".js";
+                content = "// @name: " + name + "\n// @desc: 我的 JavaScript 插件\n// @version: 1.0\n// @author: 我\n"
+                        + "var text = (typeof STDIN_TEXT !== 'undefined') ? STDIN_TEXT : '';\n"
+                        + "console.log('[' + " + JSONObject.quote(name) + " + '] 当前文件字符数: ' + text.length);\n";
+                break;
+            case "shell":
+                ext = ".sh";
+                content = "#!/system/bin/sh\n# @name: " + name + "\n# @desc: 我的 Shell 插件\n# @version: 1.0\n# @author: 我\n"
+                        + "echo \"[" + name + "] 工作目录: $(pwd)\"\n"
+                        + "echo \"当前目录文件:\"\n"
+                        + "ls -1\n";
+                break;
+            case "cpp":
+                ext = ".cpp";
+                content = "// @name: " + name + "\n// @desc: 我的 C++ 插件\n// @version: 1.0\n// @author: 我\n"
+                        + "#include <iostream>\nusing namespace std;\n"
+                        + "int main() {\n"
+                        + "    cout << \"[" + name + "] Hello from C++ plugin!\" << endl;\n"
+                        + "    return 0;\n"
+                        + "}\n";
+                break;
+            case "python":
+                ext = ".py";
+                content = "# @name: " + name + "\n# @desc: 我的 Python 插件\n# @version: 1.0\n# @author: 我\n"
+                        + "text = STDIN_TEXT if 'STDIN_TEXT' in globals() else ''\n"
+                        + "print('[" + name + "] 当前文件长度:', len(text))\n";
+                break;
+            case "internal":
+            default:
+                ext = ".vscm";
+                content = "{\n"
+                        + "  \"vscmPlugin\": \"1.0\",\n"
+                        + "  \"name\": " + JSONObject.quote(name) + ",\n"
+                        + "  \"version\": \"1.0.0\",\n"
+                        + "  \"author\": \"我\",\n"
+                        + "  \"description\": \"我的内部插件（可直接修改界面配色、布局、背景图与输入方式）\",\n"
+                        + "  \"ui\": {\n"
+                        + "    \"statusText\": \"我的插件\"\n"
+                        + "  }\n"
+                        + "}\n";
+                break;
+        }
+        return installText(c, base + ext, content);
+    }
+
+    /** v5.4.0：ZIP 插件包导入结果回调。 */
+    public interface ZipCallback {
+        void onDone(Plugin plugin, int fileCount, String error);
+    }
+
+    /** v5.4.0：导入任意 ZIP 插件包：安全解压到 plugins/<包名>/，自动识别 manifest / JS / Shell / C++ / .vscm。 */
+    public static void installZip(Context c, String zipName, byte[] data, ZipCallback cb) {
+        final Handler h = new Handler(Looper.getMainLooper());
+        new Thread(() -> {
+            Plugin result = null;
+            int fileCount = 0;
+            String err = null;
+            File tmp = null;
+            try {
+                if (data == null || data.length == 0) throw new Exception("ZIP 文件为空");
+                if (data.length > 32 * 1024 * 1024) throw new Exception("ZIP 文件过大（上限 32 MB）");
+                File parent = dir(c);
+                if (!parent.exists()) parent.mkdirs();
+                String base = zipName == null ? "plugin" : safeName(zipName);
+                if (base.toLowerCase().endsWith(".zip")) base = base.substring(0, base.length() - 4);
+                base = base.replaceAll("[\\s]+", "_");
+                if (base.isEmpty()) base = "plugin_" + System.currentTimeMillis();
+                if (base.length() > 48) base = base.substring(0, 48);
+                tmp = new File(parent, ".tmp_" + base + "_" + System.currentTimeMillis());
+                if (!tmp.mkdirs()) throw new Exception("无法创建解压目录");
+                long total = 0;
+                int count = 0;
+                try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(data), StandardCharsets.UTF_8)) {
+                    ZipEntry ze;
+                    byte[] buf = new byte[16384];
+                    while ((ze = zis.getNextEntry()) != null) {
+                        String entryName = ze.getName().replace('\\', '/');
+                        if (entryName.startsWith("__MACOSX/") || entryName.endsWith(".DS_Store")) continue;
+                        if (ze.isDirectory()) continue;
+                        String rel = entryName;
+                        while (rel.startsWith("./")) rel = rel.substring(2);
+                        if (rel.startsWith("/") || rel.contains("..") || rel.contains(":")) {
+                            throw new Exception("ZIP 内含非法路径：" + entryName);
+                        }
+                        if (rel.isEmpty()) continue;
+                        if (++count > 300) throw new Exception("ZIP 内文件过多（上限 300 个）");
+                        File out = new File(tmp, rel);
+                        String canonTmp = tmp.getCanonicalPath();
+                        String canonOut = out.getCanonicalPath();
+                        if (!canonOut.startsWith(canonTmp + File.separator)) throw new Exception("ZIP 路径越界");
+                        File parentDir = out.getParentFile();
+                        if (parentDir != null && !parentDir.exists()) parentDir.mkdirs();
+                        try (FileOutputStream fos = new FileOutputStream(out)) {
+                            int n;
+                            long fileSize = 0;
+                            while ((n = zis.read(buf)) > 0) {
+                                fileSize += n;
+                                total += n;
+                                if (fileSize > 16 * 1024 * 1024) throw new Exception("ZIP 内单个文件过大（上限 16 MB）");
+                                if (total > 48 * 1024 * 1024) throw new Exception("ZIP 解压后总大小过大（上限 48 MB）");
+                                fos.write(buf, 0, n);
+                            }
+                        }
+                    }
+                }
+                if (count == 0) throw new Exception("ZIP 是空的");
+                // 如果压缩包里只有一个顶层文件夹，自动把它拍平为包根目录
+                File root = tmp;
+                File[] top = tmp.listFiles();
+                if (top != null && top.length == 1 && top[0].isDirectory()) {
+                    root = top[0];
+                }
+                fileCount = count;
+                String finalBase = base;
+                File target = new File(parent, finalBase);
+                if (target.exists() && target.isFile()) finalBase = base + "_pkg";
+                target = new File(parent, finalBase);
+                if (target.exists()) deleteRecursive(target);
+                if (!root.renameTo(target)) {
+                    copyDir(root, target);
+                    deleteRecursive(root);
+                }
+                if (tmp.exists() && !tmp.equals(target)) deleteRecursive(tmp);
+                tmp = null;
+                Set<String> enabled = new Prefs(c).enabledInternalPlugins();
+                result = scanPackageDir(target, enabled);
+                if (result == null) {
+                    deleteRecursive(target);
+                    throw new Exception("ZIP 里没有识别到插件入口（支持 plugin.json / manifest.json，或 index.js/.sh/.cpp/.vscm 等）");
+                }
+                if (result.internal) {
+                    // 导入即启用，和单文件 .vscm 导入保持一致
+                    new Prefs(c).setInternalPluginEnabled(result.path, true);
+                    result.enabled = true;
+                }
+            } catch (Exception e) {
+                if (tmp != null) deleteRecursive(tmp);
+                err = e.getMessage() == null ? "ZIP 导入失败" : e.getMessage();
+            }
+            final Plugin fp = result;
+            final int fc = fileCount;
+            final String fe = err;
+            h.post(() -> cb.onDone(fp, fc, fe));
+        }, "vscm-zip-import").start();
+    }
+
+    private static void copyDir(File src, File dst) throws Exception {
+        if (!dst.exists()) dst.mkdirs();
+        File[] fs = src.listFiles();
+        if (fs == null) return;
+        for (File f : fs) {
+            File t = new File(dst, f.getName());
+            if (f.isDirectory()) copyDir(f, t);
+            else {
+                try (FileInputStream in = new FileInputStream(f); FileOutputStream out = new FileOutputStream(t)) {
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                }
+            }
         }
     }
 

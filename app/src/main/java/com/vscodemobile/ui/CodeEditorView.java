@@ -340,6 +340,20 @@ public class CodeEditorView extends View {
             pluginAutoIndent = pluginOverlay.inputBool("autoIndent", true);
             pluginCompletionSingleChar = pluginOverlay.inputBool("completionSingleChar", false);
             if (pluginOverlay.rules != null) pluginRules = pluginOverlay.rules;
+            // v5.3.1：modules.editor 覆盖（优先级高于旧版 ui.editorBg / ui.editorFg）
+            if (pluginOverlay.moduleHas("editor", "bg")) {
+                int mc = pluginOverlay.moduleColor("editor", "bg", -1);
+                if (mc != -1) pluginBg = mc;
+            }
+            if (pluginOverlay.moduleHas("editor", "fg")) {
+                int mc = pluginOverlay.moduleColor("editor", "fg", -1);
+                if (mc != -1) pluginFg = mc;
+            }
+            // 启用背景图但插件没显式指定 editorBg 时，自动给编辑区一个半透明底色让背景图透出来
+            boolean hasBgImg = !pluginOverlay.uiString("backgroundImage", "").trim().isEmpty();
+            if (hasBgImg && !pluginOverlay.moduleHas("editor", "bg") && !pluginOverlay.ui.has("editorBg")) {
+                pluginBg = 0xB31E1E1E;
+            }
         }
 
         editorTypeface = Fonts.resolve(getContext(), fontSpec);

@@ -11,6 +11,9 @@ import android.content.Intent;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
 import android.content.res.AssetManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -101,6 +104,7 @@ public class MainActivity extends Activity {
     private static final int REQ_SAVE_AS = 1003;
     private static final int REQ_PLUGIN_FILE = 1004;
     private static final int REQ_FONT_FILE = 1005;
+    private static final int REQ_BG_IMAGE = 1006;
 
     private static final String[] LANG_IDS = {
             "plaintext", "cpp", "java", "python", "javascript", "json", "html", "css", "markdown", "shell", "properties",
@@ -140,6 +144,11 @@ public class MainActivity extends Activity {
     private TextView statusEncoding, statusEol;
     private FullStackPanelView fullStackPanel;
     private ImageView fullStackGridBtn;
+    // v5.3.1：自定义背景图 + 模块尺寸/配色（内部插件）
+    private LinearLayout columnView, editorColumnView, titleBarView;
+    private ImageView customBgView;
+    private Bitmap customBgBitmap;
+    private String customBgKey = "";
 
     private Fs fs;
     private final List<Tab> tabs = new ArrayList<>();
@@ -632,12 +641,20 @@ public class MainActivity extends Activity {
         root = new FrameLayout(this);
         root.setBackgroundColor(Theme.BG_EDITOR);
 
+        // v5.3.1：最底层背景图（内部插件 backgroundImage 启用时显示，位于所有 UI 之下）
+        customBgView = new ImageView(this);
+        customBgView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        customBgView.setVisibility(View.GONE);
+        root.addView(customBgView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         LinearLayout column = new LinearLayout(this);
+        columnView = column;
         column.setOrientation(LinearLayout.VERTICAL);
         column.setBackgroundColor(Theme.BG_EDITOR);
 
         // ---------- 顶部标题栏 ----------
         LinearLayout titleBar = new LinearLayout(this);
+        titleBarView = titleBar;
         titleBar.setOrientation(LinearLayout.HORIZONTAL);
         titleBar.setGravity(Gravity.CENTER_VERTICAL);
         titleBar.setBackgroundColor(Theme.BG_TITLEBAR);
@@ -680,6 +697,7 @@ public class MainActivity extends Activity {
         // 文件栏默认停靠在编辑区左侧；用户可在设置中改为右侧停靠（dockRight）
 
         LinearLayout editorColumn = new LinearLayout(this);
+        editorColumnView = editorColumn;
         editorColumn.setOrientation(LinearLayout.VERTICAL);
         editorColumn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
@@ -1260,6 +1278,24 @@ public class MainActivity extends Activity {
             public void onRefreshPlugins() {
                 refreshPlugins();
                 toast("已刷新插件与语言包（" + plugins.size() + " 个插件）");
+            }
+
+            @Override
+            public void onCreatePlugin() {
+                closeSidebar();
+                showCreatePluginDialog();
+            }
+
+            @Override
+            public void onImportPlugin() {
+                closeSidebar();
+                pickPluginFile();
+            }
+
+            @Override
+            public void onOpenPluginCenter() {
+                closeSidebar();
+                showPluginCenterDialog();
             }
 
             @Override
@@ -2394,46 +2430,87 @@ public class MainActivity extends Activity {
         } else if (requestCode == REQ_PLUGIN_FILE) {
             try {
                 String name = queryDisplayName(uri);
-                String content = null;
+                if (name == null || name.trim().isEmpty()) name = "plugin";
+                byte[] raw;
                 try (InputStream in = getContentResolver().openInputStream(uri);
                      ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
-                    if (in != null) {
-                        byte[] buf = new byte[8192];
-                        int n;
-                        while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
-                        content = new String(bos.toByteArray(), StandardCharsets.UTF_8);
+                    if (in == null) {
+                        toast("无法读取所选文件");
+                        return;
                     }
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        bos.write(buf, 0, n);
+                        if (bos.size() > 40 * 1024 * 1024) {
+                            toast("文件过大（上限 32 MB）");
+                            return;
+                        }
+                    }
+                    raw = bos.toByteArray();
                 }
-                if (content == null) {
-                    toast("无法读取所选文件");
+                boolean isZip = name.toLowerCase().endsWith(".zip")
+                        || (raw.length >= 4 && raw[0] == 'P' && raw[1] == 'K' && (raw[2] == 3 || raw[2] == 5 || raw[2] == 7));
+                if (isZip) {
+                    toast("正在解压并识别插件包…");
+                    PluginManager.installZip(this, name, raw, (plugin, fileCount, error) -> {
+                        if (error != null) {
+                            toast("ZIP 导入失败：" + error);
+                            return;
+                        }
+                        refreshPlugins();
+                        toast("已导入 ZIP 插件包：" + plugin.name + "（" + fileCount + " 个文件）");
+                        StringBuilder m = new StringBuilder();
+                        m.append("名称：").append(plugin.name).append("\n");
+                        m.append("类型：").append(PluginManager.langDisplay(plugin.lang)).append("\n");
+                        m.append("主入口：").append(plugin.fileName).append("\n");
+                        m.append("文件数：").append(fileCount).append("\n");
+                        m.append("位置：").append(plugin.packageDir).append("\n");
+                        if (plugin.internal) m.append("状态：已启用（可在扩展面板停用）\n");
+                        m.append("\n").append(plugin.desc);
+                        AlertDialog.Builder bd = new AlertDialog.Builder(this)
+                                .setTitle("插件包已导入")
+                                .setMessage(m.toString())
+                                .setNegativeButton("关闭", null);
+                        if (plugin.internal) {
+                            bd.setPositiveButton("编辑插件", (d, w) -> {
+                                closeSidebar();
+                                openPluginInEditor(plugin.path);
+                            });
+                        } else {
+                            bd.setPositiveButton("运行", (d, w) -> runPlugin(plugin.path));
+                            bd.setNeutralButton("编辑插件", (d, w) -> {
+                                closeSidebar();
+                                openPluginInEditor(plugin.path);
+                            });
+                        }
+                        bd.show();
+                    });
                     return;
                 }
-                String lang = PluginManager.langForFile(name);
+                String content = new String(raw, StandardCharsets.UTF_8);
+                String lang = PluginManager.detectLangByContent(content, name);
+                if (!PluginManager.isSupported(lang)) {
+                    toast("无法识别这个插件文件：请使用 .zip / .vscm / .js / .sh / .cpp 等");
+                    return;
+                }
                 if ("internal".equals(lang)) {
                     String err = InternalPluginEngine.validate(content);
                     if (err != null) {
                         toast("内部插件清单无效：" + err);
                         return;
                     }
-                }
-                if (!PluginManager.isSupported(lang)) {
-                    // 根据内容猜测扩展名
-                    String lower = content.toLowerCase();
-                    if (lower.contains("\"vscmplugin\"") || lower.contains("'vscmplugin'")) {
-                        name = name + ".vscm";
-                        lang = "internal";
-                        String verr = InternalPluginEngine.validate(content);
-                        if (verr != null) {
-                            toast("内部插件清单无效：" + verr);
-                            return;
-                        }
-                    }
-                    else if (lower.contains("def ") || lower.contains("print(")) name = name + ".py";
-                    else if (lower.contains("function ") || lower.contains("console.log")) name = name + ".js";
-                    else if (lower.startsWith("#!") || lower.contains("echo ")) name = name + ".sh";
-                    else if (lower.contains("public static void main")) name = name + ".java";
-                    else if (lower.contains("#include") || lower.contains("std::cout")) name = name + ".cpp";
-                    else name = name + ".txt";
+                    if (!name.toLowerCase().endsWith(".vscm")) name = name + ".vscm";
+                } else if ("javascript".equals(lang) && !name.toLowerCase().matches(".*\\.(js|mjs|cjs)$")) {
+                    name = name + ".js";
+                } else if ("shell".equals(lang) && !name.toLowerCase().matches(".*\\.(sh|bash)$")) {
+                    name = name + ".sh";
+                } else if ("cpp".equals(lang) && !name.toLowerCase().matches(".*\\.(cpp|cc|cxx)$")) {
+                    name = name + ".cpp";
+                } else if ("python".equals(lang) && !name.toLowerCase().endsWith(".py")) {
+                    name = name + ".py";
+                } else if ("java".equals(lang) && !name.toLowerCase().endsWith(".java")) {
+                    name = name + ".java";
                 }
                 File f = PluginManager.installText(this, name, content);
                 if (f == null) {
@@ -2449,6 +2526,8 @@ public class MainActivity extends Activity {
             }
         } else if (requestCode == REQ_FONT_FILE) {
             importFontFromUri(uri);
+        } else if (requestCode == REQ_BG_IMAGE) {
+            importBackgroundFromUri(uri);
         }
     }
 
@@ -2612,7 +2691,7 @@ public class MainActivity extends Activity {
         box.addView(cbDockRight);
 
         // ---------- v5.3.0：字体与自由度（导入字体 / 自定义快捷符号 / 补全收藏） ----------
-        TextView freedomTitle = tv("字体与自由度（v5.3.0）", 12, 0xFF7CFC9A);
+        TextView freedomTitle = tv("字体、背景图与自由度（v5.3.1）", 12, 0xFF7CFC9A);
         freedomTitle.setTypeface(Typeface.DEFAULT_BOLD);
         freedomTitle.setPadding(0, dp(12), 0, dp(2));
         box.addView(freedomTitle);
@@ -2621,6 +2700,11 @@ public class MainActivity extends Activity {
         fontLink.setPadding(0, dp(6), 0, dp(4));
         fontLink.setOnClickListener(v -> showFontDialog());
         box.addView(fontLink);
+
+        final TextView bgLink = tv("插件背景图：" + (prefs.backgroundImage().isEmpty() ? "未选择" : "已选择") + "（选择 / 更换图片）…", 13, 0xFF4FC1FF);
+        bgLink.setPadding(0, dp(4), 0, dp(4));
+        bgLink.setOnClickListener(v -> pickBackgroundImage());
+        box.addView(bgLink);
 
         final TextView symbolLink = tv("底部快捷符号：自定义（当前 " + prefs.symbolBarItems().size() + " 个，也可长按符号栏）…", 13, 0xFF4FC1FF);
         symbolLink.setPadding(0, dp(4), 0, dp(4));
@@ -3287,6 +3371,7 @@ public class MainActivity extends Activity {
         c.add(new CmdDef("查看: 显示运行和调试", "", () -> openSidebar(SidebarView.MODE_RUN)));
         c.add(new CmdDef("查看: 显示扩展", "Ctrl+Shift+X", () -> openSidebar(SidebarView.MODE_EXTENSIONS)));
         c.add(new CmdDef("查看: 选择编辑器字体…", "", this::showFontDialog));
+        c.add(new CmdDef("查看: 选择插件背景图…", "", this::pickBackgroundImage));
         c.add(new CmdDef("查看: 自定义快捷符号栏…", "", () -> { if (symbolBar != null) symbolBar.showCustomizeDialog(); }));
         c.add(new CmdDef("编辑: 管理语法补全收藏…", "", this::showCompletionFavoritesDialog));
         c.add(new CmdDef("扩展: 内部插件开发说明（改 UI / 输入方式）…", "", this::showInternalPluginDocs));
@@ -3331,9 +3416,13 @@ public class MainActivity extends Activity {
         c.add(new CmdDef("运行: 在终端中运行当前文件", "", this::runCurrentFileInTerminal));
         c.add(new CmdDef("运行: 打开集成终端", "", this::openTerminal));
         c.add(new CmdDef("运行: 插件与语言包管理…", "", this::showPluginManagerDialog));
+        c.add(new CmdDef("插件: 打开插件中心（新建 / 导入 ZIP / 修改本体）…", "", this::showPluginCenterDialog));
+        c.add(new CmdDef("插件: 新建插件（JS / Shell / C++ / 内部 UI 插件）…", "", this::showCreatePluginDialog));
         c.add(new CmdDef("插件: 插件市场与示例插件…", "", this::showPluginMarketDialog));
         c.add(new CmdDef("插件: 从网址下载安装插件…", "", this::showInstallPluginFromUrl));
-        c.add(new CmdDef("插件: 导入本地插件文件…", "", this::pickPluginFile));
+        c.add(new CmdDef("插件: 导入本地插件（ZIP 包 / 脚本 / .vscm）…", "", this::pickPluginFile));
+        c.add(new CmdDef("插件: 修改插件本体（打开插件源码）…", "", this::showEditPluginPicker));
+        c.add(new CmdDef("插件: ZIP 插件包格式说明…", "", this::showPluginPackageDocs));
         c.add(new CmdDef("运行: 创建示例用户插件", "", () -> {
             int n = PluginManager.createSamples(this);
             refreshPlugins();
@@ -5276,7 +5365,16 @@ public class MainActivity extends Activity {
     }
 
     private void showChangelog() {
-        String msg = "VS Code PE v5.1.0（全栈工作台）\n\n"
+        String msg = "VS Code PE v5.4.0（插件系统专版）\n\n"
+                + "【v5.4.0 新增：插件系统专版】\n"
+                + "• 任意 ZIP 插件包导入：安全解压到 plugins/<包名>/，支持 plugin.json / manifest.json 或自动识别入口；\n"
+                + "• 全语言插件兼容：JS（QuickJS，含 Node 工具链自动切换）/ Shell（插件包内 cd 到包目录）/ C++（内置解释器或 Clang 工具链）/ Python / Java / .vscm；\n"
+                + "• 插件中心（屏幕上直接操作）：新建插件（JS / Shell / C++ / 内部 UI 插件 / Python 并立即编辑）、导入 ZIP 或文件、修改任意插件本体；\n"
+                + "• 扩展面板顶部新增新建、导入、插件中心按钮，列表标记 ZIP 插件包与包目录；\n"
+                + "• 内部插件继续支持自定义背景图（@pick 自动选图 / 透明度 / 压暗 / 填充 / 作用范围）与 10 个模块的尺寸、配色、显隐；\n"
+                + "• 修复 / 保留：字体导入、JetBrains Mono 等宽字、快捷符号自定义、补全收藏置顶等全部既有能力。\n\n"
+                + "【v5.3.1 内部插件增强】\n"
+                + "• 新增 ui.backgroundImage* 背景图字段与 ui.modules 模块尺寸/配色/显隐覆盖（titleBar / activityBar / fileDock / tabBar / breadcrumb / symbolBar / statusBar / sidebar / terminal / editor）。\n\n"
                 + "【v5.1.0 新增】\n"
                 + "• 全新「全栈工作台」：从学习、编码、Git 到逆向、安全、录音、剪辑、AI 模型与发布平台统一入口；\n"
                 + "• 专业工具适配层：内置工具链 / 外部 CLI / 外部应用 / 网页入口统一探测与拉起，不重写专业工具；\n"
@@ -5326,7 +5424,7 @@ public class MainActivity extends Activity {
                 + "【入口】AI 面板顶部新增「模式」与「Agent」按钮；原「设置」保留并新增协议类型。\n"
                 + "【签名】与旧版同包名同证书，可直接覆盖安装并保留数据与工作区。";
         new AlertDialog.Builder(this)
-                .setTitle("更新日志与公告 · v5.0.2")
+                .setTitle("更新日志与公告 · v5.4.0")
                 .setMessage(msg)
                 .setPositiveButton("确定", null)
                 .show();
@@ -5367,7 +5465,7 @@ public class MainActivity extends Activity {
                 ? "已安装（离线可用）"
                 : (bundled ? "已内置于安装包，首次启动解压（约 2.9 GB，无需联网）"
                 : "首次启动按需下载（在线版约 12 MB，工具链约 1.0 GB，内置多源自动切换）");
-        String msg = "版本：5.0.2（" + (bundled ? "完整离线版" : "在线版") + "，versionCode 21）"
+        String msg = "版本：5.4.0（" + (bundled ? "完整离线版" : "在线版") + "，versionCode 28）"
                 + "\n引擎：" + NativeCore.version()
                 + "\n界面：Java（Android SDK 34，targetSdk 28 以允许执行私有目录工具链）"
                 + "\n核心：C++17 · CMake · NDK 27"
@@ -5381,7 +5479,7 @@ public class MainActivity extends Activity {
                 + "\n  · 压缩包约 1 GB，解压后约 3 GB，存于应用私有目录，全程离线"
                 + "\n轻量内置运行时：PocketPy（Python）· QuickJS（JavaScript）· 自研 C/C++/Java 解释器（无工具链时仍可使用）"
                 + "\n静态分析：C/C++ 内存泄漏 / 空指针 / 重复释放 / 释放后使用（红色波浪线）· Java 空指针 · Python 语法与缩进 · JS 严格相等"
-                + "\n插件系统：plugins/ 目录自动识别任意语言脚本，内置 9 个多语言模板，支持插件市场、网址下载与本地导入；Go/Rust/Ruby/PHP/Lua/Kotlin 插件可直接用内置工具链运行"
+                + "\n插件系统：plugins/ 目录自动识别任意语言脚本与 ZIP 插件包（v5.4.0 插件中心：屏幕上新建 / 导入 ZIP / 修改插件本体；支持 JS / Shell / C++ / Python / Java / .vscm，plugin.json 清单）"
                 + "\n语言包：Go / Rust / Ruby / PHP / C# / Kotlin / Swift / Lua / Dart / R 可选联网下载配置（内置高亮已覆盖，不再强制下载）"
                 + "\n新增能力：正则查找替换（捕获组 $1 / ${name}）· 真实 Git 状态/差异/提交/日志 · 多语言真实编译运行"
                 + " · 内置工具链自检与重新解压 · JSON 格式化 + clang-format · Markdown / HTML 实时预览"
@@ -5426,35 +5524,399 @@ public class MainActivity extends Activity {
     }
 
     private boolean symbolBarAllowed() {
-        return prefs != null && prefs.symbolBar() && activeTab >= 0
+        boolean modVisible = true;
+        if (pluginOverlay != null && pluginOverlay.moduleHas("symbolBar", "visible")) {
+            modVisible = pluginOverlay.moduleBool("symbolBar", "visible", true);
+        }
+        return prefs != null && prefs.symbolBar() && activeTab >= 0 && modVisible
                 && !(pluginOverlay != null && pluginOverlay.uiBool("hideSymbolBar", false));
+    }
+
+    // ================================================================ v5.3.1 背景图 / 模块尺寸配色
+
+    private static int alphaColor(int color, int alpha) {
+        return (color & 0x00FFFFFF) | ((alpha & 0xFF) << 24);
+    }
+
+    private static float bgClamp(float v, float lo, float hi) {
+        return Math.max(lo, Math.min(hi, v));
+    }
+
+    /** 计算模块尺寸（dp）：先取 width/height，再按 min/max 与硬上下限夹取。 */
+    private int resolveModuleDp(InternalPluginEngine.Overlay ov, String mod, String sizeKey,
+                                String minKey, String maxKey, int baseDp, int hardMin, int hardMax) {
+        int v = ov.moduleHas(mod, sizeKey) ? ov.moduleInt(mod, sizeKey, baseDp) : baseDp;
+        int lo = hardMin, hi = hardMax;
+        if (ov.moduleHas(mod, minKey)) {
+            int x = ov.moduleInt(mod, minKey, lo);
+            if (x > 0) lo = x;
+        }
+        if (ov.moduleHas(mod, maxKey)) {
+            int x = ov.moduleInt(mod, maxKey, hi);
+            if (x > 0) hi = x;
+        }
+        if (lo > hi) { int t = lo; lo = hi; hi = t; }
+        lo = Math.max(hardMin, Math.min(hardMax, lo));
+        hi = Math.max(hardMin, Math.min(hardMax, hi));
+        return Math.max(lo, Math.min(hi, v));
+    }
+
+    /** 模块背景：插件显式 bg 优先；否则 all 背景图作用域下给默认底色加半透明，让背景图透出。 */
+    private int moduleBg(InternalPluginEngine.Overlay ov, String mod, int defaultOpaque, boolean allScope) {
+        if (ov.moduleHas(mod, "bg")) return ov.moduleColor(mod, "bg", defaultOpaque);
+        if (allScope) return alphaColor(defaultOpaque, 0x99);
+        return defaultOpaque;
+    }
+
+    private void tintTitleBarIcons(int fg) {
+        if (titleBarView == null) return;
+        for (int i = 0; i < titleBarView.getChildCount(); i++) {
+            View ch = titleBarView.getChildAt(i);
+            if (ch instanceof ImageView) ((ImageView) ch).setColorFilter(fg);
+        }
+    }
+
+    private void applyModuleStyles(InternalPluginEngine.Overlay ov, boolean allScope) {
+        try {
+            // ---------- 标题栏 ----------
+            if (titleBarView != null) {
+                int h = resolveModuleDp(ov, "titleBar", "height", "minHeight", "maxHeight", 38, 28, 80);
+                ViewGroup.LayoutParams lp = titleBarView.getLayoutParams();
+                if (lp instanceof LinearLayout.LayoutParams && lp.height != dp(h)) {
+                    lp.height = dp(h);
+                    titleBarView.setLayoutParams(lp);
+                }
+                int bg = moduleBg(ov, "titleBar", Theme.BG_TITLEBAR, allScope);
+                titleBarView.setBackgroundColor(bg);
+                int fg = ov.moduleHas("titleBar", "fg") ? ov.moduleColor("titleBar", "fg", 0xFFCCCCCC) : 0xFFCCCCCC;
+                if (titleView != null) titleView.setTextColor(fg);
+                tintTitleBarIcons(fg);
+                if (ov.moduleHas("titleBar", "visible")) {
+                    titleBarView.setVisibility(ov.moduleBool("titleBar", "visible", true) ? View.VISIBLE : View.GONE);
+                } else {
+                    titleBarView.setVisibility(View.VISIBLE);
+                }
+            }
+
+            // ---------- 活动栏 ----------
+            boolean activityVisible = !ov.uiBool("hideActivityBar", false);
+            if (ov.moduleHas("activityBar", "visible")) activityVisible = ov.moduleBool("activityBar", "visible", true);
+            if (activityBar != null) {
+                int w = resolveModuleDp(ov, "activityBar", "width", "minWidth", "maxWidth", 44, 28, 80);
+                ViewGroup.LayoutParams lp = activityBar.getLayoutParams();
+                if (lp instanceof LinearLayout.LayoutParams && lp.width != dp(w)) {
+                    lp.width = dp(w);
+                    activityBar.setLayoutParams(lp);
+                }
+                int bg = ov.moduleHas("activityBar", "bg") ? ov.moduleColor("activityBar", "bg", 0xFF333333)
+                        : (allScope ? alphaColor(0xFF333333, 0x99) : -1);
+                int fg = ov.moduleHas("activityBar", "fg") ? ov.moduleColor("activityBar", "fg", 0xFFFFFFFF) : -1;
+                activityBar.setPluginStyle(bg, fg);
+                activityBar.setVisibility(activityVisible ? View.VISIBLE : View.GONE);
+            }
+
+            // ---------- 文件栏 ----------
+            if (fileDock != null) {
+                int w = resolveModuleDp(ov, "fileDock", "width", "minWidth", "maxWidth", prefs.dockWidth(), 76, 260);
+                ViewGroup.LayoutParams lp = fileDock.getLayoutParams();
+                if (lp instanceof LinearLayout.LayoutParams && lp.width != dp(w)) {
+                    lp.width = dp(w);
+                    fileDock.setLayoutParams(lp);
+                }
+                int bg = ov.moduleHas("fileDock", "bg") ? ov.moduleColor("fileDock", "bg", 0xFF252526)
+                        : (allScope ? alphaColor(0xFF252526, 0x99) : -1);
+                int headerBg = bg == -1 ? -1 : (Color.alpha(bg) == 0 ? 0x332D2D30 : alphaColor(bg, Math.max(Color.alpha(bg), 200)));
+                int fg = ov.moduleHas("fileDock", "fg") ? ov.moduleColor("fileDock", "fg", 0xFFDDDDDD) : -1;
+                fileDock.setPluginStyle(bg, headerBg, fg);
+                if (ov.moduleHas("fileDock", "visible")) {
+                    fileDock.setVisibility(ov.moduleBool("fileDock", "visible", true) ? View.VISIBLE : View.GONE);
+                } else {
+                    fileDock.setVisibility(prefs.fileDock() ? View.VISIBLE : View.GONE);
+                }
+            }
+
+            // ---------- 标签栏 ----------
+            if (tabStrip != null) {
+                int h = resolveModuleDp(ov, "tabBar", "height", "minHeight", "maxHeight", 36, 24, 72);
+                ViewGroup.LayoutParams lp = tabStrip.getLayoutParams();
+                if (lp instanceof LinearLayout.LayoutParams && lp.height != dp(h)) {
+                    lp.height = dp(h);
+                    tabStrip.setLayoutParams(lp);
+                }
+                int bg = ov.moduleHas("tabBar", "bg") ? ov.moduleColor("tabBar", "bg", 0xFF252526)
+                        : (allScope ? alphaColor(0xFF252526, 0x99) : -1);
+                int fg = ov.moduleHas("tabBar", "fg") ? ov.moduleColor("tabBar", "fg", 0xFFFFFFFF) : -1;
+                tabStrip.setPluginStyle(bg, fg);
+                if (ov.moduleHas("tabBar", "visible")) {
+                    tabStrip.setVisibility(ov.moduleBool("tabBar", "visible", true) ? View.VISIBLE : View.GONE);
+                } else {
+                    tabStrip.setVisibility(activeTab >= 0 ? View.VISIBLE : View.GONE);
+                }
+            }
+
+            // ---------- 面包屑 ----------
+            if (breadcrumb != null) {
+                int h = resolveModuleDp(ov, "breadcrumb", "height", "minHeight", "maxHeight", 22, 16, 48);
+                ViewGroup.LayoutParams lp = breadcrumb.getLayoutParams();
+                if (lp instanceof LinearLayout.LayoutParams && lp.height != dp(h)) {
+                    lp.height = dp(h);
+                    breadcrumb.setLayoutParams(lp);
+                }
+                int bg = ov.moduleHas("breadcrumb", "bg") ? ov.moduleColor("breadcrumb", "bg", Theme.BG_EDITOR)
+                        : (allScope ? alphaColor(Theme.BG_EDITOR, 0x99) : Theme.BG_EDITOR);
+                breadcrumb.setBackgroundColor(bg);
+                int legacyAccent = ov.ui.has("accent") ? ov.uiColor("accent", 0xFF9A9A9A) : 0xFF9A9A9A;
+                int fg = ov.moduleHas("breadcrumb", "fg") ? ov.moduleColor("breadcrumb", "fg", legacyAccent) : legacyAccent;
+                breadcrumb.setTextColor(fg);
+                boolean vis = activeTab >= 0 && !ov.uiBool("hideBreadcrumb", false);
+                if (ov.moduleHas("breadcrumb", "visible")) vis = activeTab >= 0 && ov.moduleBool("breadcrumb", "visible", true);
+                breadcrumb.setVisibility(vis ? View.VISIBLE : View.GONE);
+            }
+
+            // ---------- 符号栏 ----------
+            if (symbolBar != null) {
+                int h = resolveModuleDp(ov, "symbolBar", "height", "minHeight", "maxHeight", 30, 20, 72);
+                ViewGroup.LayoutParams lp = symbolBar.getLayoutParams();
+                if (lp instanceof LinearLayout.LayoutParams && lp.height != dp(h)) {
+                    lp.height = dp(h);
+                    symbolBar.setLayoutParams(lp);
+                }
+                int bg = ov.moduleHas("symbolBar", "bg") ? ov.moduleColor("symbolBar", "bg", 0xFF252526)
+                        : (allScope ? alphaColor(0xFF252526, 0x99) : -1);
+                int fg = ov.moduleHas("symbolBar", "fg") ? ov.moduleColor("symbolBar", "fg", 0xFFE0E0E0) : -1;
+                symbolBar.setPluginStyle(bg, fg);
+                symbolBar.setVisibility(symbolBarAllowed() ? View.VISIBLE : View.GONE);
+            }
+
+            // ---------- 状态栏 ----------
+            if (statusBarView != null) {
+                int h = resolveModuleDp(ov, "statusBar", "height", "minHeight", "maxHeight", 24, 16, 48);
+                ViewGroup.LayoutParams lp = statusBarView.getLayoutParams();
+                if (lp instanceof LinearLayout.LayoutParams && lp.height != dp(h)) {
+                    lp.height = dp(h);
+                    statusBarView.setLayoutParams(lp);
+                }
+                int legacyBg = ov.ui.has("statusBg") ? ov.uiColor("statusBg", Theme.BG_STATUS) : Theme.BG_STATUS;
+                int bg = ov.moduleHas("statusBar", "bg") ? ov.moduleColor("statusBar", "bg", legacyBg)
+                        : (allScope && !ov.ui.has("statusBg") ? alphaColor(Theme.BG_STATUS, 0x99) : legacyBg);
+                statusBarView.setBackgroundColor(bg);
+                int legacyAccent = ov.ui.has("accent") ? ov.uiColor("accent", 0xFFCCCCCC) : 0xFFCCCCCC;
+                int fg = ov.moduleHas("statusBar", "fg") ? ov.moduleColor("statusBar", "fg", 0xFFFFFFFF) : 0xFFFFFFFF;
+                for (int i = 0; i < statusBarView.getChildCount(); i++) {
+                    View ch = statusBarView.getChildAt(i);
+                    if (ch instanceof TextView) ((TextView) ch).setTextColor(fg);
+                }
+                if (fullStackGridBtn != null) {
+                    fullStackGridBtn.setColorFilter(ov.moduleHas("statusBar", "fg") ? fg : legacyAccent);
+                }
+                boolean vis = !ov.uiBool("hideStatusBar", false);
+                if (ov.moduleHas("statusBar", "visible")) vis = ov.moduleBool("statusBar", "visible", true);
+                statusBarView.setVisibility(vis ? View.VISIBLE : View.GONE);
+            }
+
+            // ---------- 侧栏 ----------
+            if (sidebar != null) {
+                int w = resolveModuleDp(ov, "sidebar", "width", "minWidth", "maxWidth", prefs.sidebarWidth(), 180, 460);
+                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) sidebar.getLayoutParams();
+                int left = activityVisible ? dp(44) : 0;
+                if (lp.width != dp(w) || lp.leftMargin != left) {
+                    lp.width = dp(w);
+                    lp.leftMargin = left;
+                    sidebar.setLayoutParams(lp);
+                }
+                int bg = ov.moduleHas("sidebar", "bg") ? ov.moduleColor("sidebar", "bg", Theme.BG_SIDEBAR)
+                        : (allScope ? alphaColor(Theme.BG_SIDEBAR, 0x99) : -1);
+                int fg = ov.moduleHas("sidebar", "fg") ? ov.moduleColor("sidebar", "fg", 0xFFBBBBBB) : -1;
+                sidebar.setPluginStyle(bg, fg);
+            }
+
+            // ---------- 终端面板 ----------
+            if (panel != null) {
+                int h = resolveModuleDp(ov, "terminal", "height", "minHeight", "maxHeight", prefs.panelHeight(), 90, 460);
+                ViewGroup.LayoutParams lp = panel.getLayoutParams();
+                if (lp instanceof LinearLayout.LayoutParams && lp.height != dp(h)) {
+                    lp.height = dp(h);
+                    panel.setLayoutParams(lp);
+                }
+                int bg = ov.moduleHas("terminal", "bg") ? ov.moduleColor("terminal", "bg", 0xFF1E1E1E)
+                        : (allScope ? alphaColor(0xFF1E1E1E, 0x99) : -1);
+                panel.setPluginStyle(bg);
+            }
+
+            // ---------- 编辑区 / 欢迎页背景（editor 模块的 bg/fg 由 CodeEditorView 消费） ----------
+            if (welcome != null) {
+                int ebg = ov.uiColor("editorBg", -1);
+                if (ov.moduleHas("editor", "bg")) ebg = ov.moduleColor("editor", "bg", ebg);
+                if (ebg == -1 && customBgView != null && customBgView.getVisibility() == View.VISIBLE) ebg = 0xB31E1E1E;
+                welcome.setBackgroundColor(ebg != -1 ? ebg : Theme.BG_EDITOR);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 解析并显示内部插件背景图（支持绝对路径、工作区相对路径、@pick / @user）。 */
+    private void applyBackgroundImage(InternalPluginEngine.Overlay ov) {
+        if (customBgView == null) return;
+        String spec = ov.uiString("backgroundImage", "").trim();
+        String path = null;
+        if ("@pick".equals(spec) || "@user".equals(spec)) {
+            path = prefs.backgroundImage();
+        } else if (!spec.isEmpty()) {
+            if (spec.startsWith("file://")) {
+                try { path = Uri.parse(spec).getPath(); } catch (Exception ignored) { path = null; }
+            } else {
+                File f = new File(spec);
+                if (!f.isAbsolute()) f = new File(new File(getFilesDir(), "workspace"), spec);
+                path = f.getAbsolutePath();
+            }
+        }
+        if (path == null || path.trim().isEmpty()) {
+            hideCustomBackground();
+            return;
+        }
+        File f = new File(path);
+        if (!f.isFile() || !f.canRead()) {
+            hideCustomBackground();
+            return;
+        }
+        float opacity = bgClamp(ov.uiFloat("backgroundImageOpacity", 0.45f), 0f, 1f);
+        if (opacity <= 0.001f) {
+            hideCustomBackground();
+            return;
+        }
+        String key = f.getAbsolutePath() + "|" + f.length() + "|" + f.lastModified();
+        if (!key.equals(customBgKey) || customBgBitmap == null || customBgBitmap.isRecycled()) {
+            if (customBgBitmap != null && !customBgBitmap.isRecycled()) {
+                try { customBgBitmap.recycle(); } catch (Exception ignored) {}
+            }
+            customBgKey = key;
+            customBgBitmap = decodeSampledBitmap(f.getAbsolutePath(), 2048);
+        }
+        if (customBgBitmap == null) {
+            hideCustomBackground();
+            return;
+        }
+        customBgView.setImageBitmap(customBgBitmap);
+        customBgView.setAlpha(opacity);
+        String fit = ov.uiString("backgroundImageFit", "cover");
+        ImageView.ScaleType st = ImageView.ScaleType.CENTER_CROP;
+        if ("contain".equals(fit)) st = ImageView.ScaleType.FIT_CENTER;
+        else if ("stretch".equals(fit)) st = ImageView.ScaleType.FIT_XY;
+        else if ("center".equals(fit)) st = ImageView.ScaleType.CENTER;
+        customBgView.setScaleType(st);
+        float dim = bgClamp(ov.uiFloat("backgroundImageDim", 0f), 0f, 1f);
+        if (dim > 0.001f) customBgView.setColorFilter(Color.argb((int) (dim * 255), 0, 0, 0));
+        else customBgView.clearColorFilter();
+        customBgView.setVisibility(View.VISIBLE);
+    }
+
+    private void hideCustomBackground() {
+        if (customBgView != null) {
+            customBgView.setVisibility(View.GONE);
+            customBgView.setImageDrawable(null);
+        }
+        customBgKey = "";
+        if (customBgBitmap != null) {
+            if (!customBgBitmap.isRecycled()) {
+                try { customBgBitmap.recycle(); } catch (Exception ignored) {}
+            }
+            customBgBitmap = null;
+        }
+    }
+
+    private static Bitmap decodeSampledBitmap(String path, int maxSide) {
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(path, bounds);
+            int w = bounds.outWidth, h = bounds.outHeight;
+            int sample = 1;
+            if (w > 0 && h > 0) {
+                int max = Math.max(w, h);
+                while (max / sample > maxSide) sample *= 2;
+            }
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            return BitmapFactory.decodeFile(path, opts);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** 打开系统图片选择器（内部插件 backgroundImage:"@pick" 与设置共用）。 */
+    private void pickBackgroundImage() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("image/*");
+        try {
+            startActivityForResult(i, REQ_BG_IMAGE);
+        } catch (Exception e) {
+            toast("系统没有可用的图片选择器");
+        }
+    }
+
+    /** 把用户选择的图片复制到应用私有 backgrounds/ 目录，并立即刷新背景。 */
+    private void importBackgroundFromUri(Uri uri) {
+        if (uri == null) return;
+        try {
+            String display = queryDisplayName(uri);
+            String lower = display == null ? "" : display.toLowerCase();
+            String ext = ".png";
+            if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) ext = ".jpg";
+            else if (lower.endsWith(".webp")) ext = ".webp";
+            else if (lower.endsWith(".bmp")) ext = ".bmp";
+            else if (lower.endsWith(".gif")) ext = ".gif";
+            File dir = new File(getFilesDir(), "backgrounds");
+            if (!dir.exists()) dir.mkdirs();
+            File out = new File(dir, "bg_" + System.currentTimeMillis() + ext);
+            try (InputStream in = getContentResolver().openInputStream(uri);
+                 FileOutputStream fos = new FileOutputStream(out)) {
+                if (in == null) {
+                    toast("无法读取图片");
+                    return;
+                }
+                byte[] buf = new byte[16384];
+                int n, total = 0;
+                while ((n = in.read(buf)) > 0) {
+                    total += n;
+                    if (total > 32 * 1024 * 1024) {
+                        toast("图片过大（上限 32 MB）");
+                        out.delete();
+                        return;
+                    }
+                    fos.write(buf, 0, n);
+                }
+            }
+            prefs.setBackgroundImage(out.getAbsolutePath());
+            refreshPlugins();
+            toast("背景图已更新");
+        } catch (Exception e) {
+            toast("导入背景图失败：" + e.getMessage());
+        }
     }
 
     private void applyPluginUiOverlay() {
         if (pluginOverlay == null) pluginOverlay = new InternalPluginEngine.Overlay();
         JSONObject ui = pluginOverlay.ui;
+
+        // ---------- v5.3.1 背景图（最先算，决定各模块是否透明） ----------
+        applyBackgroundImage(pluginOverlay);
+        boolean bgActive = customBgView != null && customBgView.getVisibility() == View.VISIBLE;
+        String bgScope = pluginOverlay.uiString("backgroundImageScope", "editor");
+        boolean allScope = bgActive && "all".equals(bgScope);
+        if (columnView != null) columnView.setBackgroundColor(bgActive ? Color.TRANSPARENT : Theme.BG_EDITOR);
+        if (splitHost != null) splitHost.setBackgroundColor(bgActive ? Color.TRANSPARENT : Theme.BG_EDITOR);
+        if (editorColumnView != null) editorColumnView.setBackgroundColor(Color.TRANSPARENT);
+        if (editorFrame != null) editorFrame.setBackgroundColor(Color.TRANSPARENT);
+
         boolean hideActivity = pluginOverlay.uiBool("hideActivityBar", false);
-        if (activityBar != null) activityBar.setVisibility(hideActivity ? View.GONE : View.VISIBLE);
-        if (statusBarView != null) {
-            statusBarView.setVisibility(pluginOverlay.uiBool("hideStatusBar", false) ? View.GONE : View.VISIBLE);
-            statusBarView.setBackgroundColor(ui.has("statusBg") ? pluginOverlay.uiColor("statusBg", Theme.BG_STATUS) : Theme.BG_STATUS);
-        }
-        if (statusBranchView != null) {
-            statusBranchView.setText(pluginOverlay.uiString("statusText", "工作区"));
-        }
-        // 活动栏隐藏后把侧栏 / 全栈工作台贴到屏幕左边，避免留下 44dp 空洞
+        if (pluginOverlay.moduleHas("activityBar", "visible")) hideActivity = !pluginOverlay.moduleBool("activityBar", "visible", true);
         int left = hideActivity ? 0 : dp(44);
         try {
             if (scrim != null && scrim.getLayoutParams() instanceof FrameLayout.LayoutParams) {
                 FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) scrim.getLayoutParams();
                 if (lp.leftMargin != left) { lp.leftMargin = left; scrim.setLayoutParams(lp); }
-            }
-            if (sidebar != null && sidebar.getLayoutParams() instanceof FrameLayout.LayoutParams) {
-                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) sidebar.getLayoutParams();
-                int sw = pluginOverlay.uiInt("sidebarWidth", prefs.sidebarWidth());
-                sw = Math.max(200, Math.min(380, sw));
-                int wpx = dp(sw);
-                if (lp.leftMargin != left || lp.width != wpx) { lp.leftMargin = left; lp.width = wpx; sidebar.setLayoutParams(lp); }
             }
             if (fullStackPanel != null && fullStackPanel.getLayoutParams() instanceof FrameLayout.LayoutParams) {
                 FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) fullStackPanel.getLayoutParams();
@@ -5462,30 +5924,12 @@ public class MainActivity extends Activity {
             }
         } catch (Exception ignored) {
         }
-        // 文件栏宽度 / 终端面板高度：插件覆盖值实时生效，禁用后回落到用户设置
-        try {
-            if (fileDock != null && fileDock.getLayoutParams() instanceof LinearLayout.LayoutParams) {
-                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) fileDock.getLayoutParams();
-                int dw = Math.max(76, Math.min(220, pluginOverlay.uiInt("dockWidth", prefs.dockWidth())));
-                int wpx = dp(dw);
-                if (lp.width != wpx) { lp.width = wpx; fileDock.setLayoutParams(lp); }
-            }
-            if (panel != null && panel.getLayoutParams() instanceof LinearLayout.LayoutParams) {
-                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) panel.getLayoutParams();
-                int ph = Math.max(110, Math.min(380, pluginOverlay.uiInt("panelHeight", prefs.panelHeight())));
-                int hpx = dp(ph);
-                if (lp.height != hpx) { lp.height = hpx; panel.setLayoutParams(lp); }
-            }
-        } catch (Exception ignored) {
+
+        if (statusBranchView != null) {
+            statusBranchView.setText(pluginOverlay.uiString("statusText", "工作区"));
         }
-        if (fullStackGridBtn != null) {
-            fullStackGridBtn.setColorFilter(ui.has("accent") ? pluginOverlay.uiColor("accent", 0xFFCCCCCC) : 0xFFCCCCCC);
-        }
-        if (breadcrumb != null) {
-            breadcrumb.setTextColor(ui.has("accent") ? pluginOverlay.uiColor("accent", 0xFF9A9A9A) : 0xFF9A9A9A);
-            if (activeTab >= 0) breadcrumb.setVisibility(pluginOverlay.uiBool("hideBreadcrumb", false) ? View.GONE : View.VISIBLE);
-        }
-        // 内部插件可以临时接管底部快捷符号栏；禁用后恢复用户自己的自定义符号
+
+        // ---------- 旧版 ui.symbolBar 覆盖（模块配色 / 高度在 applyModuleStyles 里统一应用） ----------
         if (symbolBar != null) {
             JSONArray syms = ui.optJSONArray("symbolBar");
             if (syms != null) {
@@ -5498,9 +5942,11 @@ public class MainActivity extends Activity {
             } else {
                 symbolBar.setPluginSymbols(null);
             }
-            symbolBar.reload();
-            symbolBar.setVisibility(symbolBarAllowed() ? View.VISIBLE : View.GONE);
         }
+
+        // ---------- 模块尺寸 / 配色 / 可见性（titleBar/activityBar/fileDock/tabBar/breadcrumb/symbolBar/statusBar/sidebar/terminal/editor） ----------
+        applyModuleStyles(pluginOverlay, allScope);
+
         if (editor != null) editor.invalidate();
     }
 
@@ -5616,13 +6062,21 @@ public class MainActivity extends Activity {
             prefs.setInternalPluginEnabled(plugin.path, now);
             refreshPlugins();
             toast(now ? "已启用内部插件：" + plugin.name : "已停用内部插件：" + plugin.name);
+            // v5.3.1：背景图插件首次启用自动弹出图片选择器
+            if (now && "@pick".equals(pluginOverlay.uiString("backgroundImage", "")) && prefs.backgroundImage().isEmpty()) {
+                pickBackgroundImage();
+            }
             return;
         }
         if ("shell".equals(plugin.lang)) {
             setPanelVisible(true);
             panel.showTab(TerminalPanelView.TAB_TERMINAL);
             panel.logOutput("[插件] " + plugin.name + " · " + plugin.fileName);
-            panel.runCommand("sh " + shq(plugin.path));
+            if (plugin.packageDir != null && !plugin.packageDir.isEmpty()) {
+                panel.runCommand("cd " + shq(plugin.packageDir) + " && sh " + shq(plugin.path));
+            } else {
+                panel.runCommand("sh " + shq(plugin.path));
+            }
             return;
         }
         if (!RuntimeEngine.isBuiltIn(plugin.lang)) {
@@ -5644,6 +6098,12 @@ public class MainActivity extends Activity {
         final String src = readTextFile(plugin.path);
         if (src == null) {
             toast("无法读取插件文件");
+            return;
+        }
+        // v5.4.0：JS 插件若使用 Node API（require / process / module.exports）且内置工具链已就绪，优先用 Node.js 运行
+        if ("javascript".equals(plugin.lang) && ToolchainManager.isReady(this)
+                && (src.contains("require(") || src.contains("process.") || src.contains("module.exports"))) {
+            runFileWithToolchainInTerminal(new File(plugin.path));
             return;
         }
         final String stdin = activeTab >= 0 ? editor.getText() : "";
@@ -5682,37 +6142,43 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    private void showPluginManagerDialog() {
-        int internalCount = 0;
-        for (PluginManager.Plugin x : plugins) if (x.internal) internalCount++;
+    /** v5.4.0：插件中心（屏幕上创建 / 导入 ZIP / 修改插件本体 / 插件市场）。 */
+    private void showPluginCenterDialog() {
+        int internalOn = 0, packaged = 0;
+        for (PluginManager.Plugin x : plugins) {
+            if (x.internal && x.enabled) internalOn++;
+            if (x.packaged) packaged++;
+        }
+        String info = "当前插件：" + plugins.size() + " 个（已启用内部插件 " + internalOn + " 个，插件包 " + packaged + " 个）\n"
+                + "插件目录：" + PluginManager.dir(this).getAbsolutePath() + "\n"
+                + "支持 ZIP 插件包、.vscm 内部插件以及 .js / .sh / .cpp / .py / .java 等脚本插件。";
         final String[] opts = {
+                "新建插件（JavaScript / Shell / C++ / 内部 UI 插件）…",
+                "导入插件（ZIP 插件包 / .vscm / .js / .sh / .cpp）…",
+                "修改插件本体（打开插件源码编辑）…",
+                "管理内部插件启用状态（" + internalOn + " 个已启用）…",
                 "插件市场 / 示例插件库…",
                 "从网址下载安装插件…",
-                "导入本地插件文件（脚本/.vscm）…",
-                "创建全部示例插件（12 个：9 脚本 + 3 内部）",
+                "ZIP 插件包格式与运行说明…",
                 "内部插件（.vscm）开发说明：改 UI / 改输入方式…",
-                "管理内部插件启用状态（" + internalCount + " 个）…",
                 "下载语言包…",
                 "刷新插件与语言包"
         };
         new AlertDialog.Builder(this)
-                .setTitle("插件与语言包（" + plugins.size() + " 个插件 · "
-                        + LanguagePackManager.installedIds(this).size() + " 个语言包）")
+                .setTitle("插件中心 · v5.4.0")
+                .setMessage(info)
                 .setItems(opts, (d, which) -> {
                     switch (which) {
-                        case 0: showPluginMarketDialog(); break;
-                        case 1: showInstallPluginFromUrl(); break;
-                        case 2: pickPluginFile(); break;
-                        case 3: {
-                            int n = PluginManager.createSamples(this);
-                            refreshPlugins();
-                            toast(n > 0 ? "已创建 " + n + " 个示例插件（内部插件需在扩展面板点击启用）" : "示例插件已存在");
-                            break;
-                        }
-                        case 4: showInternalPluginDocs(); break;
-                        case 5: showInternalPluginToggleDialog(); break;
-                        case 6: showLanguagePacksDialog(); break;
-                        case 7:
+                        case 0: showCreatePluginDialog(); break;
+                        case 1: pickPluginFile(); break;
+                        case 2: showEditPluginPicker(); break;
+                        case 3: showInternalPluginToggleDialog(); break;
+                        case 4: showPluginMarketDialog(); break;
+                        case 5: showInstallPluginFromUrl(); break;
+                        case 6: showPluginPackageDocs(); break;
+                        case 7: showInternalPluginDocs(); break;
+                        case 8: showLanguagePacksDialog(); break;
+                        case 9:
                             refreshPlugins();
                             toast("已刷新：" + plugins.size() + " 个插件");
                             break;
@@ -5720,6 +6186,125 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton("关闭", null)
                 .show();
+    }
+
+    /** v5.4.0：屏幕上直接创建插件并立即打开源码编辑。 */
+    private void showCreatePluginDialog() {
+        final String[] labels = {
+                "JavaScript 插件（.js · QuickJS 内置运行时）",
+                "Shell 插件（.sh · /system/bin/sh）",
+                "C++ 插件（.cpp · 内置解释器 / Clang 工具链）",
+                "内部 UI 插件（.vscm · 改配色 / 背景图 / 模块尺寸 / 输入方式）",
+                "Python 插件（.py · PocketPy 内置运行时）"
+        };
+        final String[] langs = {"javascript", "shell", "cpp", "internal", "python"};
+        new AlertDialog.Builder(this)
+                .setTitle("新建插件 · 选择类型")
+                .setItems(labels, (d, which) -> {
+                    final String lang = langs[which];
+                    EditText et = dialogEdit("插件名称，例如 我的工具", "我的插件");
+                    et.setSingleLine(true);
+                    new AlertDialog.Builder(this)
+                            .setTitle("新建插件 · 输入名称")
+                            .setView(padView(et))
+                            .setPositiveButton("创建并编辑", (dd, w) -> {
+                                String name = et.getText().toString().trim();
+                                if (name.isEmpty()) name = "我的插件";
+                                File f = PluginManager.createPlugin(MainActivity.this, name, lang);
+                                if (f == null) {
+                                    toast("创建失败");
+                                    return;
+                                }
+                                refreshPlugins();
+                                toast("已创建插件：" + f.getName() + "，正在打开编辑");
+                                closeSidebar();
+                                openPluginInEditor(f.getAbsolutePath());
+                            })
+                            .setNegativeButton("取消", null)
+                            .show();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /** v5.4.0：选择要修改本体的插件并打开源码 / manifest / 主入口。 */
+    private void showEditPluginPicker() {
+        if (plugins.isEmpty()) {
+            toast("还没有插件，先在插件中心新建或导入一个");
+            return;
+        }
+        String[] names = new String[plugins.size()];
+        for (int i = 0; i < plugins.size(); i++) {
+            PluginManager.Plugin p = plugins.get(i);
+            names[i] = p.name + " · " + PluginManager.langDisplay(p.lang)
+                    + (p.packaged ? " · 插件包" : "") + "\n" + p.fileName;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("修改插件本体（打开源码）")
+                .setItems(names, (d, which) -> {
+                    closeSidebar();
+                    openPluginInEditor(plugins.get(which).path);
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /** v5.4.0：ZIP 插件包格式说明。 */
+    private void showPluginPackageDocs() {
+        String text = "ZIP 插件包（v5.4.0）\n\n"
+                + "把任意 JS / Shell / C++ / Python / Java 插件或 .vscm 内部插件打成 .zip，\n"
+                + "在插件中心点「导入插件（ZIP 插件包 / 脚本 / .vscm）…」选中即可。\n\n"
+                + "【推荐结构】\n"
+                + "my-plugin/\n"
+                + "  plugin.json        ← 可选清单（没有也能自动识别）\n"
+                + "  index.js            ← 主入口（也可 index.sh / main.cpp / index.vscm 等）\n"
+                + "  lib/ 或 assets/     ← 附带文件（运行时工作目录会切到插件包目录）\n\n"
+                + "【plugin.json 字段】\n"
+                + "{\n"
+                + "  \"name\": \"插件名称\",\n"
+                + "  \"version\": \"1.0.0\",\n"
+                + "  \"author\": \"作者\",\n"
+                + "  \"description\": \"说明\",\n"
+                + "  \"tags\": \"标签1,标签2\",\n"
+                + "  \"main\": \"index.js\",\n"
+                + "  \"type\": \"script\"   // 可写 script / internal\n"
+                + "}\n\n"
+                + "【自动识别规则（没有 plugin.json 时）】\n"
+                + "1. 依次找 index.js / main.js / plugin.js /\n"
+                + "   index.sh / main.sh / plugin.sh /\n"
+                + "   index.cpp / main.cpp / plugin.cpp /\n"
+                + "   index.vscm / *.vscm，再找任意 .py/.java 等受支持文件；\n"
+                + "2. 支持标准入口 main(); / 支持 STDIN_TEXT（当前编辑器内容）用于 JS / Python；\n"
+                + "3. Shell 与 C++ 工具链插件运行时工作目录自动切到插件包目录，可直接读包内文件；\n"
+                + "4. 如果 plugin.json 本身写成 .vscm 内容（含 \"vscmPlugin\"），直接按内部插件处理。\n\n"
+                + "【安全限制】\n"
+                + "• ZIP 上传/选择上限 32 MB，解压后上限 48 MB，最多 300 个文件；\n"
+                + "• 拒绝 ../ 越界路径与绝对路径，单文件上限 16 MB；\n"
+                + "• 同名插件包再次导入会替换旧目录；\n"
+                + "• 脚本插件在应用内运行，Shell / 工具链插件沿用应用现有沙盒权限，不会获得额外系统权限。";
+        TextView msg = tv(text, 12, 0xFFD4D4D4);
+        msg.setTypeface(Fonts.bundledMono(this));
+        msg.setTextIsSelectable(true);
+        msg.setPadding(dp(16), dp(10), dp(16), dp(6));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(msg, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("ZIP 插件包格式说明")
+                .setView(sv)
+                .setPositiveButton("导入 ZIP 插件包…", (d, w) -> pickPluginFile())
+                .setNegativeButton("关闭", null)
+                .create();
+        dlg.show();
+        if (dlg.getWindow() != null) {
+            WindowManager.LayoutParams lp = dlg.getWindow().getAttributes();
+            lp.height = (int) (getResources().getDisplayMetrics().heightPixels * 0.78f);
+            dlg.getWindow().setAttributes(lp);
+        }
+    }
+
+    private void showPluginManagerDialog() {
+        // 统一入口到插件中心
+        showPluginCenterDialog();
     }
 
     /** 内部插件开发说明 + 一键安装三个示例。 */

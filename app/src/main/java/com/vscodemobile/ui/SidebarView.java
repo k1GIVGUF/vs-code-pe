@@ -87,6 +87,16 @@ public class SidebarView extends LinearLayout {
 
         void onDownloadLanguagePack(String id);
 
+        /** v5.4.0：扩展面板顶部按钮 —— 新建插件 / 导入插件 / 插件中心 */
+        default void onCreatePlugin() {
+        }
+
+        default void onImportPlugin() {
+        }
+
+        default void onOpenPluginCenter() {
+        }
+
         default void onRunToolchain() {
         }
 
@@ -121,6 +131,9 @@ public class SidebarView extends LinearLayout {
     private Fs fs;
     private Listener listener;
 
+    private LinearLayout headerBox;
+    private int pluginBg = -1;
+    private int pluginFg = -1;
     private final TextView title;
     private final LinearLayout actions;
     private final LinearLayout searchBox;
@@ -214,6 +227,30 @@ public class SidebarView extends LinearLayout {
         GitManager.Change git;
     }
 
+    /** v5.3.1：内部插件模块配色覆盖；传 -1 恢复默认。 */
+    public void setPluginStyle(int bg, int fg) {
+        pluginBg = bg;
+        pluginFg = fg;
+        int c = bg == -1 ? Theme.BG_SIDEBAR : bg;
+        setBackgroundColor(c);
+        if (headerBox != null) headerBox.setBackgroundColor(c);
+        if (searchBox != null) searchBox.setBackgroundColor(c);
+        if (workspaceHeader != null) workspaceHeader.setBackgroundColor(c);
+        if (list != null) list.setBackgroundColor(c);
+        if (emptyView != null) emptyView.setBackgroundColor(c);
+        if (runPanel != null) runPanel.setBackgroundColor(c);
+        if (footer != null) footer.setBackgroundColor(c);
+        if (fg != -1) {
+            if (title != null) title.setTextColor(fg);
+            if (workspaceHeader != null) workspaceHeader.setTextColor(fg);
+            if (outlineHeader != null) outlineHeader.setTextColor(fg);
+            if (timelineHeader != null) timelineHeader.setTextColor(fg);
+        } else {
+            if (title != null) title.setTextColor(0xFFBBBBBB);
+            if (workspaceHeader != null) workspaceHeader.setTextColor(0xFFBBBBBB);
+        }
+    }
+
     public SidebarView(Context c) {
         this(c, null);
     }
@@ -224,6 +261,7 @@ public class SidebarView extends LinearLayout {
         setBackgroundColor(Theme.BG_SIDEBAR);
 
         LinearLayout header = new LinearLayout(c);
+        headerBox = header;
         header.setOrientation(HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setBackgroundColor(Theme.BG_SIDEBAR);
@@ -541,7 +579,13 @@ public class SidebarView extends LinearLayout {
             case MODE_EXTENSIONS:
                 title.setText("扩展");
                 actions.addView(iconBtn(R.drawable.ic_add, () -> {
-                    if (listener != null) listener.onCreateSamplePlugins();
+                    if (listener != null) listener.onCreatePlugin();
+                }));
+                actions.addView(iconBtn(R.drawable.ic_folder_open, () -> {
+                    if (listener != null) listener.onImportPlugin();
+                }));
+                actions.addView(iconBtn(R.drawable.ic_more, () -> {
+                    if (listener != null) listener.onOpenPluginCenter();
                 }));
                 actions.addView(iconBtn(R.drawable.ic_refresh, () -> {
                     if (listener != null) listener.onRefreshPlugins();
@@ -1180,17 +1224,19 @@ public class SidebarView extends LinearLayout {
         for (PluginManager.Plugin p : plugins) {
             ExtItem e = new ExtItem();
             e.name = (p.internal ? (p.enabled ? "● " : "○ ") : "") + p.name;
-            e.publisher = p.internal ? "内部插件（可改 UI / 输入方式）" : "用户插件";
+            e.publisher = p.internal ? "内部插件（可改 UI / 输入方式）"
+                    : (p.packaged ? "插件包（ZIP / 目录）" : "用户插件");
             e.desc = p.desc;
             e.detail = "文件：" + p.path + "\n类型：" + PluginManager.langDisplay(p.lang)
+                    + (p.packaged && p.packageDir != null ? "\n插件包目录：" + p.packageDir : "")
                     + (p.version.isEmpty() ? "" : "\n版本：" + p.version)
                     + (p.author.isEmpty() ? "" : "\n作者：" + p.author)
                     + (p.tags.isEmpty() ? "" : "\n标签：" + p.tags)
                     + "\n状态：" + (p.internal
                     ? (p.enabled ? "已启用（正在修改界面 / 输入规则；点击按钮可停用）" : "未启用（点击按钮立即启用）")
                     : (p.runnable ? "可直接运行（内置运行时）" : "已识别；运行时需通过终端或下载语言包"));
-            e.glyph = p.internal ? (p.enabled ? "ON" : "OFF") : "PLG";
-            e.color = p.internal ? (p.enabled ? 0xFF89D185 : 0xFFB0B0B0) : 0xFF007ACC;
+            e.glyph = p.internal ? (p.enabled ? "ON" : "OFF") : (p.packaged ? "ZIP" : "PLG");
+            e.color = p.internal ? (p.enabled ? 0xFF89D185 : 0xFFB0B0B0) : (p.packaged ? 0xFFC586C0 : 0xFF007ACC);
             e.pluginPath = p.path;
             e.isPlugin = true;
             e.pluginInternal = p.internal;
@@ -1265,7 +1311,7 @@ public class SidebarView extends LinearLayout {
             if (exts.isEmpty()) {
                 list.setVisibility(GONE);
                 emptyView.setVisibility(VISIBLE);
-                emptyView.setText("未找到扩展\n\n点击右上角 + 可创建示例用户插件（Python / JavaScript / Shell）");
+                emptyView.setText("未找到扩展\n\n右上角 ＋ 新建插件，文件夹图标导入 ZIP 插件包");
             } else {
                 list.setVisibility(VISIBLE);
                 emptyView.setVisibility(GONE);

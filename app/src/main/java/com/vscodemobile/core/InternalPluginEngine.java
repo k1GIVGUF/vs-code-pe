@@ -44,11 +44,47 @@ public final class InternalPluginEngine {
     public static class Overlay {
         public final JSONObject ui = new JSONObject();
         public final JSONObject input = new JSONObject();
+        /** v5.3.1：ui.modules（或顶层 modules）按模块名合并后的覆盖表。 */
+        public final JSONObject modules = new JSONObject();
         public final List<InputRule> rules = new ArrayList<>();
         public final List<String> applied = new ArrayList<>();
 
         public boolean isEmpty() {
-            return ui.length() == 0 && input.length() == 0 && rules.isEmpty();
+            return ui.length() == 0 && input.length() == 0 && modules.length() == 0 && rules.isEmpty();
+        }
+
+        /** 取某个模块的覆盖对象；不存在返回 null。 */
+        public JSONObject module(String name) {
+            return modules.optJSONObject(name);
+        }
+
+        public boolean moduleHas(String name, String key) {
+            JSONObject m = modules.optJSONObject(name);
+            return m != null && m.has(key) && !m.isNull(key);
+        }
+
+        public int moduleColor(String name, String key, int def) {
+            JSONObject m = modules.optJSONObject(name);
+            if (m == null || !m.has(key)) return def;
+            return parseColor(m.optString(key, ""), def);
+        }
+
+        public int moduleInt(String name, String key, int def) {
+            JSONObject m = modules.optJSONObject(name);
+            if (m == null || !m.has(key)) return def;
+            try {
+                Object v = m.opt(key);
+                if (v instanceof Number) return ((Number) v).intValue();
+                return Integer.parseInt(String.valueOf(v).trim());
+            } catch (Exception e) {
+                return def;
+            }
+        }
+
+        public boolean moduleBool(String name, String key, boolean def) {
+            JSONObject m = modules.optJSONObject(name);
+            if (m == null || !m.has(key)) return def;
+            return m.optBoolean(key, def);
         }
 
         public String uiString(String key, String def) {
@@ -145,6 +181,37 @@ public final class InternalPluginEngine {
                     }
                 }
             }
+            // v5.3.1：背景图字段校验
+            if (ui != null) {
+                if (ui.has("backgroundImage") && !(ui.opt("backgroundImage") instanceof String)) {
+                    return "ui.backgroundImage 必须是字符串路径或 @pick / @user";
+                }
+                if (ui.has("backgroundImageFit")) {
+                    String fit = ui.optString("backgroundImageFit", "");
+                    if (!"cover".equals(fit) && !"contain".equals(fit) && !"stretch".equals(fit) && !"center".equals(fit)) {
+                        return "ui.backgroundImageFit 只能是 cover / contain / stretch / center";
+                    }
+                }
+                if (ui.has("backgroundImageScope")) {
+                    String sc = ui.optString("backgroundImageScope", "");
+                    if (!"editor".equals(sc) && !"all".equals(sc)) {
+                        return "ui.backgroundImageScope 只能是 editor / all";
+                    }
+                }
+                for (String key : new String[]{"backgroundImageOpacity", "backgroundImageDim"}) {
+                    if (ui.has(key)) {
+                        Object v = ui.opt(key);
+                        if (!(v instanceof Number)) return "ui." + key + " 必须是 0 到 1 的数字";
+                        double d = ((Number) v).doubleValue();
+                        if (d < 0 || d > 1 || Double.isNaN(d)) return "ui." + key + " 必须在 0 到 1 之间";
+                    }
+                }
+                String me = validateModules(ui.optJSONObject("modules"));
+                if (me != null) return me;
+            }
+            String meTop = validateModules(o.optJSONObject("modules"));
+            if (meTop != null) return meTop;
+
             JSONObject in = o.optJSONObject("input");
             if (in != null) {
                 JSONArray arr = in.optJSONArray("rules");
@@ -189,6 +256,9 @@ public final class InternalPluginEngine {
             if (!enabled) continue;
             JSONObject ui = p.manifest.optJSONObject("ui");
             if (ui != null) mergeObject(ov.ui, ui);
+            JSONObject mods = ui != null ? ui.optJSONObject("modules") : null;
+            if (mods == null) mods = p.manifest.optJSONObject("modules");
+            if (mods != null) mergeModules(ov.modules, mods);
             JSONObject in = p.manifest.optJSONObject("input");
             if (in != null) mergeObject(ov.input, in);
             JSONArray arr = p.manifest.optJSONArray("rules");
@@ -218,6 +288,59 @@ public final class InternalPluginEngine {
             } catch (Exception ignored) {
             }
         }
+    }
+
+    private static void mergeModules(JSONObject dst, JSONObject src) {
+        if (dst == null || src == null) return;
+        Iterator<String> it = src.keys();
+        while (it.hasNext()) {
+            String mod = it.next();
+            JSONObject sm = src.optJSONObject(mod);
+            if (sm == null) continue;
+            try {
+                JSONObject dm = dst.optJSONObject(mod);
+                if (dm == null) dm = new JSONObject();
+                mergeObject(dm, sm);
+                dst.put(mod, dm);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private static final String[] MODULE_COLOR_KEYS = {"bg", "fg"};
+    private static final String[] MODULE_NUM_KEYS = {"width", "height", "minWidth", "maxWidth", "minHeight", "maxHeight"};
+
+    /** 校验 modules 对象；合法返回 null，否则返回错误信息。 */
+    private static String validateModules(JSONObject mods) {
+        if (mods == null) return null;
+        Iterator<String> it = mods.keys();
+        while (it.hasNext()) {
+            String name = it.next();
+            Object raw = mods.opt(name);
+            if (!(raw instanceof JSONObject)) return "modules." + name + " 必须是对象";
+            JSONObject m = (JSONObject) raw;
+            for (String ck : MODULE_COLOR_KEYS) {
+                if (m.has(ck) && parseColor(m.optString(ck, ""), Integer.MIN_VALUE) == Integer.MIN_VALUE) {
+                    return "modules." + name + "." + ck + " 不是合法的 #RRGGBB / #AARRGGBB 颜色";
+                }
+            }
+            for (String nk : MODULE_NUM_KEYS) {
+                if (m.has(nk)) {
+                    Object v = m.opt(nk);
+                    double d;
+                    try {
+                        d = v instanceof Number ? ((Number) v).doubleValue() : Double.parseDouble(String.valueOf(v).trim());
+                    } catch (Exception e) {
+                        return "modules." + name + "." + nk + " 必须是正数";
+                    }
+                    if (Double.isNaN(d) || d <= 0) return "modules." + name + "." + nk + " 必须是正数";
+                }
+            }
+            if (m.has("visible") && !(m.opt("visible") instanceof Boolean)) {
+                return "modules." + name + ".visible 必须是 true 或 false";
+            }
+        }
+        return null;
     }
 
     // ================================================================ 示例插件清单
@@ -291,6 +414,50 @@ public final class InternalPluginEngine {
                 + "}\n";
     }
 
+    /** v5.3.1 示例：自定义背景图（启用后首次会打开系统图片选择器）。 */
+    public static String sampleBackground() {
+        return "{\n"
+                + "  \"vscmPlugin\": \"1.0\",\n"
+                + "  \"name\": \"自定义背景图\",\n"
+                + "  \"version\": \"1.0.0\",\n"
+                + "  \"author\": \"内置示例\",\n"
+                + "  \"description\": \"启用后选择一张本地图片作为编辑器背景，可调透明度、压暗、填充方式与作用范围\",\n"
+                + "  \"ui\": {\n"
+                + "    \"backgroundImage\": \"@pick\",\n"
+                + "    \"backgroundImageOpacity\": 0.7,\n"
+                + "    \"backgroundImageDim\": 0.25,\n"
+                + "    \"backgroundImageFit\": \"cover\",\n"
+                + "    \"backgroundImageScope\": \"editor\",\n"
+                + "    \"editorBg\": \"#661E1E1E\",\n"
+                + "    \"editorFg\": \"#F2F2F2\"\n"
+                + "  }\n"
+                + "}\n";
+    }
+
+    /** v5.3.1 示例：按模块自定义尺寸与配色。 */
+    public static String sampleModules() {
+        return "{\n"
+                + "  \"vscmPlugin\": \"1.0\",\n"
+                + "  \"name\": \"模块尺寸与配色自定义\",\n"
+                + "  \"version\": \"1.0.0\",\n"
+                + "  \"author\": \"内置示例\",\n"
+                + "  \"description\": \"分别调整标题栏、活动栏、文件栏、标签栏、面包屑、符号栏、状态栏、侧栏、终端的高度/宽度、上下限与背景色\",\n"
+                + "  \"ui\": {\n"
+                + "    \"modules\": {\n"
+                + "      \"titleBar\": { \"height\": 44, \"minHeight\": 32, \"maxHeight\": 64, \"bg\": \"#FF0F172A\", \"fg\": \"#FFE2E8F0\" },\n"
+                + "      \"activityBar\": { \"width\": 48, \"minWidth\": 36, \"maxWidth\": 72, \"bg\": \"#FF111827\", \"fg\": \"#FF94A3B8\" },\n"
+                + "      \"fileDock\": { \"width\": 152, \"minWidth\": 96, \"maxWidth\": 240, \"bg\": \"#FF111827\" },\n"
+                + "      \"tabBar\": { \"height\": 34, \"minHeight\": 26, \"maxHeight\": 52, \"bg\": \"#FF1E293B\", \"fg\": \"#FFE2E8F0\" },\n"
+                + "      \"breadcrumb\": { \"height\": 20, \"bg\": \"#00000000\", \"fg\": \"#FF94A3B8\" },\n"
+                + "      \"symbolBar\": { \"height\": 34, \"minHeight\": 24, \"maxHeight\": 56, \"bg\": \"#FF111827\", \"fg\": \"#FFE2E8F0\" },\n"
+                + "      \"statusBar\": { \"height\": 26, \"minHeight\": 18, \"maxHeight\": 44, \"bg\": \"#FF0F172A\", \"fg\": \"#FFE2E8F0\" },\n"
+                + "      \"sidebar\": { \"width\": 280, \"minWidth\": 220, \"maxWidth\": 360, \"bg\": \"#FF111827\" },\n"
+                + "      \"terminal\": { \"height\": 170, \"minHeight\": 100, \"maxHeight\": 300, \"bg\": \"#FF0B1220\" }\n"
+                + "    }\n"
+                + "  }\n"
+                + "}\n";
+    }
+
     /** 内置插件开发说明（插件管理与设置中展示）。 */
     public static String docs() {
         return "内部插件（.vscm）是一段 JSON，可直接修改 VS Code PE 的界面与输入方式，\n"
@@ -321,6 +488,15 @@ public final class InternalPluginEngine {
                 + "  – literal：输入内容恰好等于 pattern 时替换为 replace（如 “，” → “,”）\n"
                 + "  – regex：输入内容完整匹配正则 pattern 时用 replace 替换（Java 正则）\n"
                 + "  – suffix：把光标前已输入文本与本次输入拼在一起，若以 pattern 结尾则整体替换（如 -> → →）\n\n"
+                + "【v5.3.1 背景图（ui 字段）】\n"
+                + "• backgroundImage：图片绝对路径、工作区相对路径、@pick（启用时选择图片、在设置里可重新选择）或 @user\n"
+                + "• backgroundImageOpacity：0～1 图片透明度；backgroundImageDim：0～1 黑色压暗程度\n"
+                + "• backgroundImageFit：cover / contain / stretch / center\n"
+                + "• backgroundImageScope：editor（仅编辑区，默认）或 all（整个界面；各模块可用 translucent 背景色或 modules 配色）\n"
+                + "【v5.3.1 模块尺寸与配色（ui.modules）】\n"
+                + "• 可用模块：titleBar / activityBar / fileDock / tabBar / breadcrumb / editor / symbolBar / statusBar / sidebar / terminal\n"
+                + "• 每个模块支持：visible（布尔）、bg / fg（#RRGGBB 或 #AARRGGBB）、width / height、minWidth / maxWidth / minHeight / maxHeight（dp 数值）\n"
+                + "• 未填的字段沿用用户设置或默认值；先应用旧版 ui 字段，再应用 ui.modules 覆盖。\n"
                 + "多个已启用插件按安装顺序叠加，后启用的覆盖同名字段；规则按数组顺序匹配，命中即停。\n"
                 + "插件文件放在应用私有 plugins/ 或当前工作区 plugins/ 目录，扩展名为 .vscm。";
     }

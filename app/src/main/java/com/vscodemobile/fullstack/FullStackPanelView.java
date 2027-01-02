@@ -243,7 +243,7 @@ public class FullStackPanelView extends LinearLayout {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setSingleLine(true);
         titles.addView(title);
-        TextView sub = tv("5.3.0 · 自由定义", 8f, COLOR_PINK);
+        TextView sub = tv("5.4.0 · 插件系统专版", 8f, COLOR_PINK);
         sub.setLetterSpacing(0.08f);
         sub.setSingleLine(true);
         titles.addView(sub);
@@ -814,7 +814,7 @@ public class FullStackPanelView extends LinearLayout {
         addDivider();
 
         String[] lines = {
-                "v5.3.0：新增字体导入、快捷符号自定义、语法补全收藏置顶，以及可修改 UI / 输入方式的内部插件（.vscm）。",
+                "v5.4.0：插件系统专版——ZIP 插件包任意导入、JS / Shell / C++ 全语言兼容、插件中心新建 / 导入 / 修改插件本体；内部插件可改背景图与模块尺寸配色。",
                 "点击工具直接执行主操作；长按查看详情、配置路径或一键安装，不把用户甩到外部网站。",
                 "CLI 工具优先在应用内调用内置工具链；缺失时提供“一键安装”（pkg / pip / npm）并在应用内显示结果。",
                 "所有内置下载源统一指向 GitHub 官方链接并拼接加速前缀（ghproxy / gh-proxy 等），失效自动切换。",
@@ -837,7 +837,7 @@ public class FullStackPanelView extends LinearLayout {
             addDivider();
         }
 
-        TextView footer = tv("VS Code PE · 全栈工作台 · 左侧面板 · v5.3.0", 8.5f, 0xFF6A6A6A);
+        TextView footer = tv("VS Code PE · 全栈工作台 · 左侧面板 · v5.4.0", 8.5f, 0xFF6A6A6A);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(dp(6), dp(10), dp(6), dp(14));
         contentBox.addView(footer);

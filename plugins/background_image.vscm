@@ -1,0 +1,17 @@
+{
+  "vscmPlugin": "1.0",
+  "name": "自定义背景图",
+  "version": "1.0.0",
+  "author": "VS Code PE",
+  "description": "启用后自动弹出系统图片选择器，选一张本地图片作为编辑器背景；可调透明度、压暗、填充方式与作用范围，可在 设置 → 插件背景图 中随时更换",
+  "tags": "背景,美化,界面",
+  "ui": {
+    "backgroundImage": "@pick",
+    "backgroundImageOpacity": 0.7,
+    "backgroundImageDim": 0.25,
+    "backgroundImageFit": "cover",
+    "backgroundImageScope": "editor",
+    "editorBg": "#661E1E1E",
+    "editorFg": "#F2F2F2"
+  }
+}

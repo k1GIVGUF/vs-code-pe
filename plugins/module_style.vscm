@@ -1,0 +1,21 @@
+{
+  "vscmPlugin": "1.0",
+  "name": "模块尺寸与配色自定义",
+  "version": "1.0.0",
+  "author": "VS Code PE",
+  "description": "分别调整标题栏、活动栏、文件栏、标签栏、面包屑、符号栏、状态栏、侧栏、终端的高度/宽度、上下限与背景/前景色",
+  "tags": "界面,配色,布局",
+  "ui": {
+    "modules": {
+      "titleBar": { "height": 44, "minHeight": 32, "maxHeight": 64, "bg": "#FF0F172A", "fg": "#FFE2E8F0" },
+      "activityBar": { "width": 48, "minWidth": 36, "maxWidth": 72, "bg": "#FF111827", "fg": "#FF94A3B8" },
+      "fileDock": { "width": 152, "minWidth": 96, "maxWidth": 240, "bg": "#FF111827" },
+      "tabBar": { "height": 34, "minHeight": 26, "maxHeight": 52, "bg": "#FF1E293B", "fg": "#FFE2E8F0" },
+      "breadcrumb": { "height": 20, "bg": "#00000000", "fg": "#FF94A3B8" },
+      "symbolBar": { "height": 34, "minHeight": 24, "maxHeight": 56, "bg": "#FF111827", "fg": "#FFE2E8F0" },
+      "statusBar": { "height": 26, "minHeight": 18, "maxHeight": 44, "bg": "#FF0F172A", "fg": "#FFE2E8F0" },
+      "sidebar": { "width": 280, "minWidth": 220, "maxWidth": 360, "bg": "#FF111827" },
+      "terminal": { "height": 170, "minHeight": 100, "maxHeight": 300, "bg": "#FF0B1220" }
+    }
+  }
+}

@@ -6,6 +6,7 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.ImageView;
+import android.graphics.Color;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -55,6 +56,38 @@ public class FileDockView extends LinearLayout {
     private final ScrollView scroll;
     private Listener listener;
     private final int d;
+    private LinearLayout headerView;
+    private TextView headerTitleView;
+    private TextView headerQuickView;
+    private TextView headerCollapseView;
+    private TextView newBtnView;
+    private int pluginBg = -1;
+    private int pluginHeaderBg = -1;
+    private int pluginFg = -1;
+
+    /** v5.3.1：内部插件模块配色覆盖；传 -1 恢复默认。 */
+    public void setPluginStyle(int bg, int headerBg, int fg) {
+        pluginBg = bg;
+        pluginHeaderBg = headerBg;
+        pluginFg = fg;
+        setBackgroundColor(bg == -1 ? 0xFF252526 : bg);
+        if (headerView != null) headerView.setBackgroundColor(headerBg == -1 ? 0xFF2D2D30 : headerBg);
+        if (fg != -1) {
+            if (headerTitleView != null) headerTitleView.setTextColor(fg);
+            if (headerQuickView != null) headerQuickView.setTextColor(fg);
+            if (headerCollapseView != null) headerCollapseView.setTextColor(fg);
+            if (newBtnView != null) newBtnView.setTextColor(fg);
+        } else {
+            if (headerTitleView != null) headerTitleView.setTextColor(0xFFDDDDDD);
+            if (headerQuickView != null) headerQuickView.setTextColor(0xFFCCCCCC);
+            if (headerCollapseView != null) headerCollapseView.setTextColor(0xFFCCCCCC);
+            if (newBtnView != null) newBtnView.setTextColor(0xFF9CDCFE);
+        }
+    }
+
+    private int nameColor(int def) {
+        return pluginFg != -1 ? pluginFg : def;
+    }
 
     private int dp(int v) {
         return v * d;
@@ -70,12 +103,14 @@ public class FileDockView extends LinearLayout {
         LinearLayout outer = this;
 
         LinearLayout header = new LinearLayout(c);
+        headerView = header;
         header.setOrientation(HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setBackgroundColor(0xFF2D2D30);
         header.setPadding(dp(8), 0, dp(2), 0);
 
         TextView title = new TextView(c);
+        headerTitleView = title;
         title.setText("文件");
         title.setTextColor(0xFFDDDDDD);
         title.setTextSize(11);
@@ -89,6 +124,7 @@ public class FileDockView extends LinearLayout {
         header.addView(headerCount, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
 
         TextView quick = new TextView(c);
+        headerQuickView = quick;
         quick.setText("⌕");
         quick.setTextColor(0xFFCCCCCC);
         quick.setTextSize(14);
@@ -100,6 +136,7 @@ public class FileDockView extends LinearLayout {
         header.addView(quick);
 
         TextView collapse = new TextView(c);
+        headerCollapseView = collapse;
         collapse.setText("«");
         collapse.setTextColor(0xFFCCCCCC);
         collapse.setTextSize(13);
@@ -127,6 +164,7 @@ public class FileDockView extends LinearLayout {
 
         // 底部：新建文件
         TextView newBtn = new TextView(c);
+        newBtnView = newBtn;
         newBtn.setText("＋ 新建文件");
         newBtn.setTextColor(0xFF9CDCFE);
         newBtn.setTextSize(10.5f);
@@ -182,7 +220,7 @@ public class FileDockView extends LinearLayout {
 
             TextView name = new TextView(getContext());
             name.setText(o.name);
-            name.setTextColor(o.active ? 0xFFFFFFFF : 0xFFCCCCCC);
+            name.setTextColor(nameColor(o.active ? 0xFFFFFFFF : 0xFFCCCCCC));
             name.setTextSize(10.5f);
             name.setSingleLine(true);
             name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
@@ -235,7 +273,7 @@ public class FileDockView extends LinearLayout {
                 texts.setPadding(dp(5), 0, dp(2), 0);
                 TextView name = new TextView(getContext());
                 name.setText(f.name);
-                name.setTextColor(f.active ? 0xFFFFFFFF : 0xFFD0D0D0);
+                name.setTextColor(nameColor(f.active ? 0xFFFFFFFF : 0xFFD0D0D0));
                 name.setTextSize(10.5f);
                 name.setSingleLine(true);
                 name.setEllipsize(TextUtils.TruncateAt.MIDDLE);

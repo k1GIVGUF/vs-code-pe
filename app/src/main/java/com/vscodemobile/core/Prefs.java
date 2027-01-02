@@ -87,6 +87,10 @@ public final class Prefs {
     public String editorFontPath() { return sp.getString("editor_font", ""); }
     public void setEditorFontPath(String path) { sp.edit().putString("editor_font", path == null ? "" : path.trim()).apply(); }
 
+    /** v5.3.1：插件背景图（@pick / @user 模式使用的用户自定义图片路径）。 */
+    public String backgroundImage() { return sp.getString("background_image", ""); }
+    public void setBackgroundImage(String path) { sp.edit().putString("background_image", path == null ? "" : path.trim()).apply(); }
+
     public static final String[] DEFAULT_SYMBOLS = {
             "⇥", "{}", "()", "[]", ";", ":", "=", "\"", "'", "<>", "->", "::", "#", "//", "/*",
             "&&", "||", "==", "!=", "++", "--", "_", "*", "&", "!", "|", "~", "?", "↵"
@@ -227,6 +231,7 @@ public final class Prefs {
         sp.edit()
                 .putInt("font_size", 13)
                 .remove("editor_font")
+                .remove("background_image")
                 .remove("symbol_bar_items")
                 .putInt("tab_size", 4)
                 .putBoolean("insert_spaces", true)
