@@ -1,9 +1,6 @@
-name: Publish v5.2.0 520 Edition (source + release assets)
+name: Publish 520 Edition (source + release assets)
 
 on:
-  push:
-    paths:
-      - '.github/workflows/publish-v520-520edition.yml'
   workflow_dispatch:
 
 permissions:
@@ -50,7 +47,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          gh release view v5.2.0 -R "${{ github.repository }}" --json assets > /tmp/current.json 2>/dev/null || echo '{"assets":[]}' > /tmp/current.json
+          gh release view 520 -R "${{ github.repository }}" --json assets > /tmp/current.json 2>/dev/null || echo '{"assets":[]}' > /tmp/current.json
           python3 - <<'PY'
           import json
           cur = {a["name"]: a.get("digest", "") for a in json.load(open("/tmp/current.json")).get("assets", [])}
@@ -104,7 +101,7 @@ jobs:
         run: |
           set -euo pipefail
           cat > /tmp/notes.md <<'NOTES'
-          VS Code PE v5.2.0 · 520 Edition（versionCode 25）
+          VS Code PE 520 Edition（versionCode 25）
 
           ## 520 修订亮点
           - 全栈工作台改为左侧滑出面板（参考 Meteor Client ClickGUI）：左侧 62dp 分类窄栏（总览 / 全部 / 15 个分类 / 原则）+ 右侧常驻搜索与单列 36dp 紧凑工具行，不再占用底部编辑区；127 项工具点击直接执行，长按查看详情 / 配置 / 一键安装。
@@ -126,8 +123,8 @@ jobs:
           32 位（armeabi-v7a）仅提供在线版：离线工具链二进制为 64 位，无法在 32 位进程中运行。
 
           ## 下载（GitHub 官方链接 + 加速前缀）
-          - Release 页面：https://github.com/k1GIVGUF/vs-code-pe/releases/tag/v5.2.0
-          - 加速访问：https://ghproxy.net/https://github.com/k1GIVGUF/vs-code-pe/releases/tag/v5.2.0
+          - Release 页面：https://github.com/k1GIVGUF/vs-code-pe/releases/tag/520
+          - 加速访问：https://ghproxy.net/https://github.com/k1GIVGUF/vs-code-pe/releases/tag/520
           - 仓库仅保留源码与文档：https://github.com/k1GIVGUF/vs-code-pe
 
           ## 边界与免责声明
@@ -135,9 +132,9 @@ jobs:
           - 桌面 GUI 工具（IDA Pro、Ghidra、Audacity、OBS、GIMP 等）不内置、不打包、不分发本体，仅提供路径 / 远程入口适配。
           - 软件按“现状”提供，使用风险自负；请遵守所在地区法律法规及第三方软件许可。
           NOTES
-          gh release view v5.2.0 -R "${{ github.repository }}" >/dev/null 2>&1 || \
-            gh release create v5.2.0 -R "${{ github.repository }}" --title "VS Code PE v5.2.0 · 520 Edition" --notes-file /tmp/notes.md
-          gh release edit v5.2.0 -R "${{ github.repository }}" \
-            --title "VS Code PE v5.2.0 · 520 Edition" --notes-file /tmp/notes.md
-          gh release upload v5.2.0 -R "${{ github.repository }}" /tmp/assets/* --clobber
-          gh release view v5.2.0 -R "${{ github.repository }}" --json assets --jq '.assets[] | "\(.name) \(.size) \(.digest // "")"'
+          gh release view 520 -R "${{ github.repository }}" >/dev/null 2>&1 || \
+            gh release create 520 -R "${{ github.repository }}" --title "VS Code PE 520 Edition" --notes-file /tmp/notes.md
+          gh release edit 520 -R "${{ github.repository }}" \
+            --title "VS Code PE 520 Edition" --notes-file /tmp/notes.md
+          gh release upload 520 -R "${{ github.repository }}" /tmp/assets/* --clobber
+          gh release view 520 -R "${{ github.repository }}" --json assets --jq '.assets[] | "\(.name) \(.size) \(.digest // "")"'
