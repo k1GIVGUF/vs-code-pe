@@ -1,0 +1,115 @@
+name: Publish v5.2.0 520 Edition (source + release assets)
+
+on:
+  push:
+    paths:
+      - '.github/workflows/publish-v520-520edition.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-source:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Sync source only (no APK, no toolchain payload)
+        run: |
+          set -euo pipefail
+          curl -fL --retry 8 --retry-all-errors --retry-delay 5 --max-time 600 \
+            -o /tmp/src.zip "https://aka.doubaocdn.com/s/1lVM545G8O"
+          echo "92df0410a406acc3257b7e0ae5365d9bb478757a6e1d7cc35ef7f10160f0eb42  /tmp/src.zip" | sha256sum -c -
+          rm -rf /tmp/src && mkdir -p /tmp/src
+          unzip -q /tmp/src.zip -d /tmp/src
+          rsync -a --exclude='.git' --exclude='.github' /tmp/src/ ./
+          # 仓库只保留源码与文档，禁止出现 APK / 1GB 工具链
+          find . -path ./.git -prune -o -type f \( -name '*.apk' -o -name '*.idsig' -o -name '*.pak' \) -print -delete
+          # 清理已失效的临时工作流，只保留本发布工作流
+          rm -f .github/workflows/probe-cdn.yml .github/workflows/release-v520-offline.yml \
+                .github/workflows/release-v520-offline-relay.yml .github/workflows/sync-v410.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "release: VS Code PE v5.2.0 520 Edition（左侧全栈工作台 / 补全修复 / GitHub 加速 8 线程 / 32 位在线版）"
+            git push
+          else
+            echo "source already up to date"
+          fi
+
+  publish-assets:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download release assets and verify SHA256
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/assets
+          fetch() {
+            local url="$1" out="$2"
+            for i in 1 2 3 4; do
+              echo "Download $out attempt $i ..."
+              if curl -fL --connect-timeout 20 --retry 3 --retry-all-errors --retry-delay 5 \
+                   --max-time 1800 -o "$out" "$url"; then
+                return 0
+              fi
+              rm -f "$out"
+              sleep 5
+            done
+            return 1
+          }
+          fetch "https://aka.doubaocdn.com/s/jo0qXnsk1S"  /tmp/assets/VS-Code-PE-v5.2.0-online-arm64-v8a.apk
+          fetch "https://aka.doubaocdn.com/s/MRAOTZsli0"  /tmp/assets/VS-Code-PE-v5.2.0-online-armeabi-v7a.apk
+          fetch "https://aka.doubaocdn.com/s/1lVM545G8O"   /tmp/assets/VS-Code-PE-source-v5.2.0.zip
+          fetch "https://aka.doubaocdn.com/s/EMy14dPSF3"   /tmp/assets/VS-Code-PE-v5.2.0-SHA256SUMS.txt
+          fetch "https://aka.doubaocdn.com/s/K8cRzVBQLA"  /tmp/assets/VS-Code-PE-v5.2.0-offline-arm64-v8a.apk
+          cd /tmp/assets
+          sha256sum -c VS-Code-PE-v5.2.0-SHA256SUMS.txt
+          ls -lh /tmp/assets
+
+      - name: Publish v5.2.0 Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cat > /tmp/notes.md <<'NOTES'
+          VS Code PE v5.2.0 · 520 Edition（versionCode 25）
+
+          ## 520 修订亮点
+          - 全栈工作台改为左侧滑出面板（参考 Meteor Client ClickGUI）：左侧 62dp 分类窄栏（总览 / 全部 / 15 个分类 / 原则）+ 右侧常驻搜索与单列 36dp 紧凑工具行，不再占用底部编辑区；127 项工具点击直接执行，长按查看详情 / 配置 / 一键安装。
+          - 520 彩蛋：标题栏粉色“520”徽章，点击弹出 520 特别版祝福；公告：作者回家过年了，不给你们做了（开玩笑的）。
+          - 所有下载统一 GitHub 官方链接 + 加速前缀：ghproxy.net → gh-proxy.com → gh-proxy.org → ghproxy.cfd → GitHub 直连，不再使用 jsDelivr 或第三方网盘。
+          - 下载线程 4 → 8；工具链下载进度弹窗右上角新增“忽略”，点击后后台继续下载 / 校验 / 解压，可边下载边写代码；返回键等同忽略。
+          - 代码补全修复：防抖 160ms → 40ms；回车优先确认补全第一项而不是换行；退格删除后自动重新触发补全且不再一次性消失；上下键移动选中项并高亮。
+          - 一键安装：长按未就绪 CLI 工具可解析 pkg / pip / npm 安装命令并在内置工具链执行，应用内显示输出与退出码；未安装应用优先 market:// 直跳商店。
+
+          ## 安装包
+          | 文件 | 说明 |
+          | --- | --- |
+          | VS-Code-PE-v5.2.0-online-arm64-v8a.apk | 64 位在线版（约 4 MB） |
+          | VS-Code-PE-v5.2.0-online-armeabi-v7a.apk | 32 位在线版（约 3 MB） |
+          | VS-Code-PE-v5.2.0-offline-arm64-v8a.apk | 64 位完整离线版（约 1005 MB，内置 toolchain.pak） |
+          | VS-Code-PE-source-v5.2.0.zip | 仅源码与文档，不含 APK / 工具链 |
+          | VS-Code-PE-v5.2.0-SHA256SUMS.txt | 全部资产 SHA256 |
+
+          32 位（armeabi-v7a）仅提供在线版：离线工具链二进制为 64 位，无法在 32 位进程中运行。
+
+          ## 下载（GitHub 官方链接 + 加速前缀）
+          - Release 页面：https://github.com/k1GIVGUF/vs-code-pe/releases/tag/v5.2.0
+          - 加速访问：https://ghproxy.net/https://github.com/k1GIVGUF/vs-code-pe/releases/tag/v5.2.0
+          - 仓库仅保留源码与文档：https://github.com/k1GIVGUF/vs-code-pe
+
+          ## 边界与免责声明
+          - 本项目为个人学习与技术交流用途，与 Microsoft 无关联；“VS Code”等商标归 Microsoft 所有。
+          - 桌面 GUI 工具（IDA Pro、Ghidra、Audacity、OBS、GIMP 等）不内置、不打包、不分发本体，仅提供路径 / 远程入口适配。
+          - 软件按“现状”提供，使用风险自负；请遵守所在地区法律法规及第三方软件许可。
+          NOTES
+          gh release view v5.2.0 -R "${{ github.repository }}" >/dev/null 2>&1 || \
+            gh release create v5.2.0 -R "${{ github.repository }}" --title "VS Code PE v5.2.0 · 520 Edition" --notes-file /tmp/notes.md
+          gh release edit v5.2.0 -R "${{ github.repository }}" \
+            --title "VS Code PE v5.2.0 · 520 Edition" --notes-file /tmp/notes.md
+          gh release upload v5.2.0 -R "${{ github.repository }}" /tmp/assets/* --clobber
+          gh release view v5.2.0 -R "${{ github.repository }}" --json assets --jq '.assets[] | "\(.name) \(.size) \(.digest // "")"'
