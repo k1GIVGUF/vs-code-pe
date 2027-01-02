@@ -206,6 +206,17 @@ public final class InternalPluginEngine {
                         if (d < 0 || d > 1 || Double.isNaN(d)) return "ui." + key + " 必须在 0 到 1 之间";
                     }
                 }
+                // v5.4.1：背景图模糊半径（dp，Android 12+ 生效，用于液态玻璃 / 磨砂玻璃效果）
+                if (ui.has("backgroundImageBlur")) {
+                    Object v = ui.opt("backgroundImageBlur");
+                    double d;
+                    try {
+                        d = v instanceof Number ? ((Number) v).doubleValue() : Double.parseDouble(String.valueOf(v).trim());
+                    } catch (Exception e) {
+                        return "ui.backgroundImageBlur 必须是 0 到 30 的数字";
+                    }
+                    if (Double.isNaN(d) || d < 0 || d > 30) return "ui.backgroundImageBlur 必须在 0 到 30 之间";
+                }
                 String me = validateModules(ui.optJSONObject("modules"));
                 if (me != null) return me;
             }
@@ -427,6 +438,7 @@ public final class InternalPluginEngine {
                 + "    \"backgroundImageOpacity\": 0.7,\n"
                 + "    \"backgroundImageDim\": 0.25,\n"
                 + "    \"backgroundImageFit\": \"cover\",\n"
+                + "    \"backgroundImageBlur\": 0,\n"
                 + "    \"backgroundImageScope\": \"editor\",\n"
                 + "    \"editorBg\": \"#661E1E1E\",\n"
                 + "    \"editorFg\": \"#F2F2F2\"\n"
@@ -492,6 +504,7 @@ public final class InternalPluginEngine {
                 + "• backgroundImage：图片绝对路径、工作区相对路径、@pick（启用时选择图片、在设置里可重新选择）或 @user\n"
                 + "• backgroundImageOpacity：0～1 图片透明度；backgroundImageDim：0～1 黑色压暗程度\n"
                 + "• backgroundImageFit：cover / contain / stretch / center\n"
+                + "• backgroundImageBlur：0～30（dp）背景图模糊半径，Android 12+ 生效，配合半透明模块做液态玻璃 / 磨砂玻璃\n"
                 + "• backgroundImageScope：editor（仅编辑区，默认）或 all（整个界面；各模块可用 translucent 背景色或 modules 配色）\n"
                 + "【v5.3.1 模块尺寸与配色（ui.modules）】\n"
                 + "• 可用模块：titleBar / activityBar / fileDock / tabBar / breadcrumb / editor / symbolBar / statusBar / sidebar / terminal\n"

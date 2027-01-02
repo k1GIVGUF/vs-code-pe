@@ -15,6 +15,8 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Rect;
+import android.graphics.RenderEffect;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Icon;
@@ -5365,7 +5367,12 @@ public class MainActivity extends Activity {
     }
 
     private void showChangelog() {
-        String msg = "VS Code PE v5.4.0（插件系统专版）\n\n"
+        String msg = "VS Code PE v5.4.1（插件系统增强版）\n\n"
+                + "【v5.4.1 新增：背景图磨砂模糊与液态玻璃支持】\n"
+                + "• 新增 ui.backgroundImageBlur（0～30dp）：背景图支持模糊，Android 12+ 直接用系统 RenderEffect 实现磨砂玻璃；\n"
+                + "• 配合 ui.modules 半透明模块色（#AARRGGBB）与 @pick 背景图，可做液态玻璃亮色 / 暗色 / 极光 / 樱花等主题插件；\n"
+                + "• 配套插件合集提供 30+ 个插件（含自定义背景图、6 款液态玻璃、主题、布局、输入规则、JS / Shell / C++ / Python 插件包）；\n"
+                + "• 保留 v5.4.0 全部插件系统能力。\n\n"
                 + "【v5.4.0 新增：插件系统专版】\n"
                 + "• 任意 ZIP 插件包导入：安全解压到 plugins/<包名>/，支持 plugin.json / manifest.json 或自动识别入口；\n"
                 + "• 全语言插件兼容：JS（QuickJS，含 Node 工具链自动切换）/ Shell（插件包内 cd 到包目录）/ C++（内置解释器或 Clang 工具链）/ Python / Java / .vscm；\n"
@@ -5424,7 +5431,7 @@ public class MainActivity extends Activity {
                 + "【入口】AI 面板顶部新增「模式」与「Agent」按钮；原「设置」保留并新增协议类型。\n"
                 + "【签名】与旧版同包名同证书，可直接覆盖安装并保留数据与工作区。";
         new AlertDialog.Builder(this)
-                .setTitle("更新日志与公告 · v5.4.0")
+                .setTitle("更新日志与公告 · v5.4.1")
                 .setMessage(msg)
                 .setPositiveButton("确定", null)
                 .show();
@@ -5465,7 +5472,7 @@ public class MainActivity extends Activity {
                 ? "已安装（离线可用）"
                 : (bundled ? "已内置于安装包，首次启动解压（约 2.9 GB，无需联网）"
                 : "首次启动按需下载（在线版约 12 MB，工具链约 1.0 GB，内置多源自动切换）");
-        String msg = "版本：5.4.0（" + (bundled ? "完整离线版" : "在线版") + "，versionCode 28）"
+        String msg = "版本：5.4.1（" + (bundled ? "完整离线版" : "在线版") + "，versionCode 29）"
                 + "\n引擎：" + NativeCore.version()
                 + "\n界面：Java（Android SDK 34，targetSdk 28 以允许执行私有目录工具链）"
                 + "\n核心：C++17 · CMake · NDK 27"
@@ -5479,7 +5486,7 @@ public class MainActivity extends Activity {
                 + "\n  · 压缩包约 1 GB，解压后约 3 GB，存于应用私有目录，全程离线"
                 + "\n轻量内置运行时：PocketPy（Python）· QuickJS（JavaScript）· 自研 C/C++/Java 解释器（无工具链时仍可使用）"
                 + "\n静态分析：C/C++ 内存泄漏 / 空指针 / 重复释放 / 释放后使用（红色波浪线）· Java 空指针 · Python 语法与缩进 · JS 严格相等"
-                + "\n插件系统：plugins/ 目录自动识别任意语言脚本与 ZIP 插件包（v5.4.0 插件中心：屏幕上新建 / 导入 ZIP / 修改插件本体；支持 JS / Shell / C++ / Python / Java / .vscm，plugin.json 清单）"
+                + "\n插件系统：plugins/ 目录自动识别任意语言脚本与 ZIP 插件包（v5.4.1 插件中心：屏幕上新建 / 导入 ZIP / 修改插件本体；支持 JS / Shell / C++ / Python / Java / .vscm，plugin.json 清单；背景图支持模糊磨砂）"
                 + "\n语言包：Go / Rust / Ruby / PHP / C# / Kotlin / Swift / Lua / Dart / R 可选联网下载配置（内置高亮已覆盖，不再强制下载）"
                 + "\n新增能力：正则查找替换（捕获组 $1 / ${name}）· 真实 Git 状态/差异/提交/日志 · 多语言真实编译运行"
                 + " · 内置工具链自检与重新解压 · JSON 格式化 + clang-format · Markdown / HTML 实时预览"
@@ -5807,12 +5814,25 @@ public class MainActivity extends Activity {
         float dim = bgClamp(ov.uiFloat("backgroundImageDim", 0f), 0f, 1f);
         if (dim > 0.001f) customBgView.setColorFilter(Color.argb((int) (dim * 255), 0, 0, 0));
         else customBgView.clearColorFilter();
+        // v5.4.1：背景图模糊（Android 12+ 支持 RenderEffect），配合半透明模块实现液态玻璃 / 磨砂玻璃
+        float blurDp = bgClamp(ov.uiFloat("backgroundImageBlur", 0f), 0f, 30f);
+        if (Build.VERSION.SDK_INT >= 31) {
+            if (blurDp > 0.01f) {
+                float radiusPx = Math.max(1f, dp(Math.round(blurDp)));
+                customBgView.setRenderEffect(RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP));
+            } else {
+                customBgView.setRenderEffect(null);
+            }
+        }
         customBgView.setVisibility(View.VISIBLE);
     }
 
     private void hideCustomBackground() {
         if (customBgView != null) {
             customBgView.setVisibility(View.GONE);
+            if (Build.VERSION.SDK_INT >= 31) {
+                try { customBgView.setRenderEffect(null); } catch (Exception ignored) {}
+            }
             customBgView.setImageDrawable(null);
         }
         customBgKey = "";
@@ -6165,7 +6185,7 @@ public class MainActivity extends Activity {
                 "刷新插件与语言包"
         };
         new AlertDialog.Builder(this)
-                .setTitle("插件中心 · v5.4.0")
+                .setTitle("插件中心 · v5.4.1")
                 .setMessage(info)
                 .setItems(opts, (d, which) -> {
                     switch (which) {
@@ -6251,7 +6271,7 @@ public class MainActivity extends Activity {
 
     /** v5.4.0：ZIP 插件包格式说明。 */
     private void showPluginPackageDocs() {
-        String text = "ZIP 插件包（v5.4.0）\n\n"
+        String text = "ZIP 插件包（v5.4.1）\n\n"
                 + "把任意 JS / Shell / C++ / Python / Java 插件或 .vscm 内部插件打成 .zip，\n"
                 + "在插件中心点「导入插件（ZIP 插件包 / 脚本 / .vscm）…」选中即可。\n\n"
                 + "【推荐结构】\n"
@@ -6281,7 +6301,9 @@ public class MainActivity extends Activity {
                 + "• ZIP 上传/选择上限 32 MB，解压后上限 48 MB，最多 300 个文件；\n"
                 + "• 拒绝 ../ 越界路径与绝对路径，单文件上限 16 MB；\n"
                 + "• 同名插件包再次导入会替换旧目录；\n"
-                + "• 脚本插件在应用内运行，Shell / 工具链插件沿用应用现有沙盒权限，不会获得额外系统权限。";
+                + "• 脚本插件在应用内运行，Shell / 工具链插件沿用应用现有沙盒权限，不会获得额外系统权限。\n\n"
+                + "【v5.4.1 液态玻璃提示】\n"
+                + "内部插件 .vscm 可设置 ui.backgroundImageBlur（0～30dp，Android 12+ 生效），配合 ui.backgroundImage:\"@pick\" 与 modules 中的 #AARRGGBB 半透明颜色即可实现磨砂 / 液态玻璃界面。";
         TextView msg = tv(text, 12, 0xFFD4D4D4);
         msg.setTypeface(Fonts.bundledMono(this));
         msg.setTextIsSelectable(true);

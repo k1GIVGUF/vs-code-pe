@@ -243,7 +243,7 @@ public class FullStackPanelView extends LinearLayout {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setSingleLine(true);
         titles.addView(title);
-        TextView sub = tv("5.4.0 · 插件系统专版", 8f, COLOR_PINK);
+        TextView sub = tv("5.4.1 · 插件系统增强", 8f, COLOR_PINK);
         sub.setLetterSpacing(0.08f);
         sub.setSingleLine(true);
         titles.addView(sub);
@@ -814,7 +814,7 @@ public class FullStackPanelView extends LinearLayout {
         addDivider();
 
         String[] lines = {
-                "v5.4.0：插件系统专版——ZIP 插件包任意导入、JS / Shell / C++ 全语言兼容、插件中心新建 / 导入 / 修改插件本体；内部插件可改背景图与模块尺寸配色。",
+                "v5.4.1：插件系统增强——背景图模糊与液态玻璃主题支持；ZIP 插件包任意导入、JS / Shell / C++ 全语言兼容、插件中心新建 / 导入 / 修改插件本体；内部插件可改背景图与模块尺寸配色。",
                 "点击工具直接执行主操作；长按查看详情、配置路径或一键安装，不把用户甩到外部网站。",
                 "CLI 工具优先在应用内调用内置工具链；缺失时提供“一键安装”（pkg / pip / npm）并在应用内显示结果。",
                 "所有内置下载源统一指向 GitHub 官方链接并拼接加速前缀（ghproxy / gh-proxy 等），失效自动切换。",
@@ -837,7 +837,7 @@ public class FullStackPanelView extends LinearLayout {
             addDivider();
         }
 
-        TextView footer = tv("VS Code PE · 全栈工作台 · 左侧面板 · v5.4.0", 8.5f, 0xFF6A6A6A);
+        TextView footer = tv("VS Code PE · 全栈工作台 · 左侧面板 · v5.4.1", 8.5f, 0xFF6A6A6A);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(dp(6), dp(10), dp(6), dp(14));
         contentBox.addView(footer);

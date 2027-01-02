@@ -37,15 +37,24 @@
 - **UI：Java**（纯 Android Framework，无第三方依赖，无 AndroidX）
 - **核心：C++17**（NDK / CMake，JNI 调用，负责词法分析、折叠范围、查找、大纲、补全、诊断、文件读写等）
 - **架构：64 位 `arm64-v8a` 与 32 位 `armeabi-v7a` 双 ABI 分别打包**
-- **v5.4.0 安装包**：在线版约 4 MB（arm64-v8a / armeabi-v7a 32 位）；完整离线版约 1005 MB（arm64-v8a，内置约 1.0 GB 工具链，首次启动本地解压，离线可用）。均含内置 AI 工作区助手（Operit Agent 融合内核）、APK 反编译管理器、内置 JetBrains Mono（真实等宽 TTF）与可导入字体
+- **v5.4.1 安装包**：在线版约 4 MB（arm64-v8a / armeabi-v7a 32 位）；完整离线版约 1005 MB（arm64-v8a / armeabi-v7a 32 位，内置约 1.0 GB 工具链，首次启动本地解压，离线可用）。均含内置 AI 工作区助手（Operit Agent 融合内核）、APK 反编译管理器、内置 JetBrains Mono（真实等宽 TTF）与可导入字体
 - **离线工具链：约 1.0 GB 压缩包（解压后约 2.9 GB），首次使用按需一次性下载（8 线程分段加速 + 断点续传，下载弹窗可忽略，边下边写代码）**
-- **版本：v5.4.0（versionCode 28）**：插件系统专版——ZIP 插件包任意导入（JS / Shell / C++ / Python / Java / .vscm）+ plugin.json 清单 + 插件中心（屏幕上新建 / 导入 / 修改插件本体）+ 模块尺寸/配色/背景图引擎 + 左侧全栈工作台 + 127 项专业工具矩阵 + GitHub 官方加速多源
+- **版本：v5.4.1（versionCode 29）**：插件系统增强——背景图模糊（Android 12+ RenderEffect）与液态玻璃主题 + ZIP 插件包任意导入（JS / Shell / C++ / Python / Java / .vscm）+ plugin.json 清单 + 插件中心（屏幕上新建 / 导入 / 修改插件本体）+ 模块尺寸/配色/背景图引擎 + 左侧全栈工作台 + 127 项专业工具矩阵 + GitHub 官方加速多源
 
 > 说明：这是"复刻"而不是微软 VS Code 的移植——不含 Electron / Monaco / 扩展市场 / LSP / DAP。它把 VS Code Dark+ 的界面、布局与最常用的编辑能力，用 Java + C++ 在手机上重新实现，并在 v2.0 内置了可离线运行的真实语言编译器与常用开发工具链（Clang / OpenJDK / Kotlin / Python / Node.js / Go / Rust / Ruby / PHP / Lua / SQLite / Git 等）。
 
 ---
 
-## 最新版本（v5.4.0 · 插件系统专版：ZIP 插件包 + 插件中心 + 可改应用本体）
+## 最新版本（v5.4.1 · 插件系统增强：液态玻璃背景模糊 + 30+ 插件合集）
+
+> 包名 `com.vscodemobile`，**versionCode 29**，versionName `5.4.1`。详见 [`v5.4.1-更新日志与公告.md`](v5.4.1-更新日志与公告.md) 与 [`docs/插件包格式-v5.4.1.md`](docs/插件包格式-v5.4.1.md)。
+
+- **背景图磨砂模糊 / 液态玻璃**：`ui.backgroundImageBlur`（0～30dp）在 Android 12+ 通过 `RenderEffect.createBlurEffect` 模糊底层背景图，配合 `@pick` 选图和 `ui.modules` 的半透明 `#AARRGGBB` 模块色，实现亮色 / 暗色 / 极光 / 樱花 / 海洋 / 赛博等液态玻璃主题；
+- **30+ 插件合集**：内置自定义背景图（编辑器 / 全屏）、6 款液态玻璃、OLED 纯黑、墨绿护眼、暖阳米白、赛博霓虹、樱花粉白、森林青绿、日落琥珀、极简专注、写作模式、紧凑工作区、C/C++ / Python / JS 符号栏、中文标点转英文、缩进与自动闭合规则、状态栏改造，以及 JS / Shell / C++ / Python 插件包；
+- **兼容 v5.4.0 插件系统**：ZIP 插件包、plugin.json、插件中心、修改插件本体等全部保留；旧版 `.vscm` 插件继续可用；
+- **安装包覆盖 64 位与 32 位**：在线版 arm64-v8a / armeabi-v7a；完整离线版 arm64-v8a / armeabi-v7a，签名与旧版一致，可直接覆盖安装。
+
+## 历史版本（v5.4.0 · 插件系统专版：ZIP 插件包 + 插件中心 + 可改应用本体）
 
 > 包名 `com.vscodemobile`，**versionCode 28**，versionName `5.4.0`。详见 [`v5.4.0-更新日志与公告.md`](v5.4.0-更新日志与公告.md) 与 [`docs/插件包格式-v5.4.0.md`](docs/插件包格式-v5.4.0.md)。
 
