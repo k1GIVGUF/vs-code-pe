@@ -34,6 +34,28 @@ package com.vscodemobile.ai;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Intent;
+import android.net.Uri;
+import android.speech.RecognizerIntent;
+import android.speech.tts.TextToSpeech;
+import android.view.ViewGroup;
+import com.vscodemobile.agent.AgentEngine;
+import com.vscodemobile.agent.AgentMode;
+import com.vscodemobile.agent.BuiltinTools;
+import com.vscodemobile.agent.CheckpointManager;
+import com.vscodemobile.agent.LlmClient;
+import com.vscodemobile.agent.McpManager;
+import com.vscodemobile.agent.MemoryStore;
+import com.vscodemobile.agent.ModelProfiles;
+import com.vscodemobile.agent.PermissionStore;
+import com.vscodemobile.agent.SessionStore;
+import com.vscodemobile.agent.SkillManager;
+import com.vscodemobile.agent.SubAgentTools;
+import com.vscodemobile.agent.ToolPackageManager;
+import com.vscodemobile.agent.ToolRegistry;
+import com.vscodemobile.agent.ToolSpec;
+import com.vscodemobile.agent.WebTools;
+import com.vscodemobile.agent.WorkflowEngine;
 import android.content.Context;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -114,6 +136,29 @@ extends LinearLayout {
     private View welcomeCard;
     private String mModelLine = "";
 
+    // ===== Operit Agent 融合状态（v5.0.0） =====
+    public static final int REQ_VOICE = 7801;
+    public static final int REQ_IMAGE = 7802;
+    AgentMode agentMode = AgentMode.AGENT;
+    ToolRegistry tools;
+    PermissionStore perms;
+    MemoryStore memory;
+    SkillManager skills;
+    ModelProfiles profiles;
+    SubAgentTools subAgents;
+    CheckpointManager checkpoints;
+    McpManager mcp;
+    ToolPackageManager toolPkgs;
+    WorkflowEngine workflows;
+    SessionStore sessions;
+    Button modeBtn;
+    String sessionId = "";
+    String pendingImageDataUrl = "";
+    private TextToSpeech tts;
+    private boolean ttsReady = false;
+    int lastPromptTokens = 0, lastCompletionTokens = 0;
+    long lastRoundMs = 0;
+
     public AiStudioView(Activity host, String currentFileRel) {
         super((Context)host);
         this.host = host;
@@ -133,6 +178,7 @@ extends LinearLayout {
         this.sessionFile = new File(host.getFilesDir(), "ai/session.json");
         this.sessionFile.getParentFile().mkdirs();
         this.currentFileRel = currentFileRel == null ? "" : currentFileRel;
+        this.initAgent();
         this.addView(this.buildUi(), (ViewGroup.LayoutParams)new LinearLayout.LayoutParams(-1, -1));
         this.loadSession();
         this.refreshHeader();
@@ -161,6 +207,13 @@ extends LinearLayout {
         bar.addView((View)switchBtn);
         bar.addView(this.filesBtnGap());
         bar.addView((View)setBtn);
+        this.modeBtn = this.smallBtn("模式 " + this.agentMode.label);
+        this.modeBtn.setOnClickListener(v -> AgentPanels.showModePicker(this));
+        bar.addView((View)this.modeBtn);
+        bar.addView(this.filesBtnGap());
+        Button agentBtn = this.smallBtn("Agent");
+        agentBtn.setOnClickListener(v -> AgentPanels.showAgentMenu(this));
+        bar.addView((View)agentBtn);
         root.addView((View)bar);
         this.chatScroll = new ScrollView((Context)this.host);
         this.chatScroll.setFillViewport(true);
@@ -256,7 +309,7 @@ extends LinearLayout {
         try {
             URL u = new URL(ep);
             String host = u.getHost();
-            this.mModelLine = "\u6a21\u578b " + this.config.model + " \u00b7 " + host + extra;
+            this.mModelLine = "\u6a21\u578b " + this.config.model + " \u00b7 " + host + extra + " \u00b7 \u6a21\u5f0f " + (this.agentMode == null ? "Agent" : this.agentMode.label);
         }
         catch (Exception e) {
             this.mModelLine = "\u6a21\u578b " + this.config.model + extra;
@@ -555,6 +608,10 @@ extends LinearLayout {
         h.contentView.setTextIsSelectable(true);
         h.contentView.setPadding(0, Theme.dp((Context)this.host, 6.0f), 0, Theme.dp((Context)this.host, 2.0f));
         h.contentView.setVisibility(8);
+        h.contentView.setOnLongClickListener(v -> {
+            if (h.content.length() > 0) this.speakText(h.content.toString());
+            return true;
+        });
         h.card.addView((View)h.contentView);
         this.chatBox.addView((View)h.card);
         if (scroll) {
@@ -796,12 +853,86 @@ extends LinearLayout {
         }
         this.input.setText((CharSequence)"");
         this.hideKeyboard();
-        AiMessage um = AiMessage.user(text);
+        final String raw = text;
+        if (raw.indexOf('@') >= 0) {
+            this.sendBtn.setEnabled(false);
+            this.addSystemNote("正在收集 @ 上下文…");
+            this.exec.execute(() -> {
+                final String expanded = this.expandAtContext(raw);
+                this.ui.post(() -> this.finishSend(raw, expanded));
+            });
+        } else {
+            this.finishSend(raw, raw);
+        }
+    }
+
+    /** 真正发送：展示用户原文，但把展开后的上下文交给模型。 */
+    private void finishSend(String raw, String expanded) {
+        if (this.sendBtn != null) this.sendBtn.setEnabled(true);
+        AiMessage um = AiMessage.user(expanded == null || expanded.trim().isEmpty() ? raw : expanded);
+        if (this.pendingImageDataUrl != null && !this.pendingImageDataUrl.isEmpty()) {
+            um.imageDataUrl = this.pendingImageDataUrl;
+            this.pendingImageDataUrl = "";
+            this.addSystemNote("已附加图片，将随本条消息发送给模型（需模型支持视觉输入）");
+        }
+        if (this.sessionId == null || this.sessionId.isEmpty()) this.sessionId = "s" + System.currentTimeMillis();
         this.messages.add(um);
         this.updateWelcomeVisibility();
-        this.addUserView(text, true);
+        this.addUserView(raw, true);
         this.saveSession();
         this.startConversationRound();
+    }
+
+    private static String clipText(String s, int max) {
+        if (s == null) return "";
+        return s.length() <= max ? s : s.substring(0, max) + "\n…（已截断）";
+    }
+
+    /** 展开 @file: / @folder: / @symbol: / @web: / @current: 以及 @相对路径 引用。 */
+    private String expandAtContext(String raw) {
+        if (raw == null) return "";
+        StringBuilder sb = new StringBuilder(raw);
+        int added = 0;
+        java.util.HashSet<String> seen = new java.util.HashSet<String>();
+        try {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("@(file|folder|symbol|web|current):([^\\s]+)").matcher(raw);
+            while (m.find()) {
+                String type = m.group(1);
+                String arg = m.group(2);
+                if (!seen.add(type + ":" + arg)) continue;
+                String block = "";
+                try {
+                    if ("file".equals(type)) block = clipText(this.workspace.readText(arg), 14000);
+                    else if ("folder".equals(type)) block = clipText(this.workspace.listFilesText(arg), 8000);
+                    else if ("symbol".equals(type)) block = clipText(this.workspace.searchText(arg, ".", 40), 8000);
+                    else if ("web".equals(type)) block = clipText(WebTools.fetch(this.host, arg, 8000), 9000);
+                    else if ("current".equals(type)) {
+                        if (this.currentFileRel != null && !this.currentFileRel.isEmpty()) block = clipText(this.workspace.readText(this.currentFileRel), 14000);
+                        else block = "（当前没有在编辑器中打开的文件）";
+                    }
+                } catch (Exception e) {
+                    block = "读取失败：" + (e.getMessage() == null ? e.toString() : e.getMessage());
+                }
+                if (added > 36000) block = clipText(block, 3000);
+                if (block != null && !block.isEmpty()) {
+                    sb.append("\n\n【上下文 @").append(type).append(":").append(arg).append("】\n").append(block);
+                    added += block.length();
+                }
+            }
+            java.util.regex.Matcher m2 = java.util.regex.Pattern.compile("(?<![\\w@])@((?:[\\w.-]+/)*[\\w.-]+\\.[A-Za-z0-9]+)").matcher(raw);
+            while (m2.find()) {
+                String rel = m2.group(1);
+                if (!seen.add("file:" + rel)) continue;
+                try {
+                    String block = clipText(this.workspace.readText(rel), added > 36000 ? 3000 : 12000);
+                    sb.append("\n\n【上下文 @file:").append(rel).append("】\n").append(block);
+                    added += block.length();
+                } catch (Exception ignored) {
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return sb.toString();
     }
 
     private void cancelCurrent() {
@@ -826,109 +957,216 @@ extends LinearLayout {
         }
         this.cancelToken = new AiChatClient.CancelToken();
         this.setBusyUi(true);
-        AiChatClient.CancelToken token = this.cancelToken;
+        final AiChatClient.CancelToken token = this.cancelToken;
         this.exec.execute(() -> this.runConversation(token));
     }
 
-    /*
-     * WARNING - Removed try catching itself - possible behaviour change.
-     * Loose catch block
-     */
+    private android.content.SharedPreferences agentPrefs() {
+        return this.host.getSharedPreferences("vscodepe_agent_state", 0);
+    }
+
+    private int agentMaxRounds() {
+        return Math.max(2, Math.min(this.agentPrefs().getInt("max_rounds", 24), 60));
+    }
+
+    private int agentBudget() {
+        return Math.max(2000, Math.min(this.agentPrefs().getInt("budget", 300000), 5000000));
+    }
+
+    private boolean agentCompact() {
+        return this.agentPrefs().getBoolean("compact", true);
+    }
+
+    /** 初始化 Operit Agent 内核（工具注册表、记忆、技能、MCP、工具包、工作流、会话）。 */
+    private void initAgent() {
+        this.perms = new PermissionStore(this.host);
+        this.memory = new MemoryStore(this.host);
+        this.skills = new SkillManager(this.host);
+        this.profiles = new ModelProfiles(this.host);
+        this.profiles.syncFromConfig(this.config);
+        this.subAgents = new SubAgentTools(this.host, this.profiles);
+        this.checkpoints = new CheckpointManager(this.host);
+        this.tools = new ToolRegistry(this.host, this.perms);
+        BuiltinTools.registerAll(this.tools, this.host, this.memory, this.skills);
+        this.subAgents.register(this.tools);
+        this.mcp = new McpManager(this.host);
+        this.mcp.registerCached(this.tools);
+        this.toolPkgs = new ToolPackageManager(this.host);
+        this.toolPkgs.refreshInto(this.tools);
+        this.workflows = new WorkflowEngine(this.host);
+        this.sessions = new SessionStore(this.host);
+        this.tools.setApprover((spec, detail) -> this.askToolApproval(spec, detail));
+        this.agentMode = AgentMode.fromName(this.agentPrefs().getString("mode", "AGENT"));
+        if (this.sessionId == null || this.sessionId.isEmpty()) this.sessionId = "s" + System.currentTimeMillis();
+    }
+
+    /** 在主线程弹窗询问工具执行权限：本次允许 / 永久允许 / 拒绝。工作线程阻塞等待。 */
+    private int askToolApproval(final ToolSpec spec, final String detail) {
+        final int[] result = new int[]{ToolRegistry.DENY};
+        final CountDownLatch latch = new CountDownLatch(1);
+        this.ui.post(() -> {
+            try {
+                StringBuilder msg = new StringBuilder();
+                msg.append("工具：").append(spec.name).append("（").append(spec.category).append("）\n");
+                msg.append(spec.description).append("\n\n").append(detail == null ? "" : detail);
+                String text = msg.toString();
+                if (text.length() > 8000) text = text.substring(0, 8000) + "\n…（已截断）";
+                TextView tv = ReverseUi.tv((Context)this.host, text, -1643021, 11.5f, true);
+                tv.setTextIsSelectable(true);
+                tv.setLineSpacing(0.0f, 1.35f);
+                tv.setPadding(Theme.dp((Context)this.host, 10.0f), Theme.dp((Context)this.host, 10.0f), Theme.dp((Context)this.host, 10.0f), Theme.dp((Context)this.host, 10.0f));
+                tv.setBackgroundColor(-15920873);
+                ScrollView sv = new ScrollView((Context)this.host);
+                sv.addView((View)tv, new ViewGroup.LayoutParams(-1, -2));
+                AlertDialog dlg = new AlertDialog.Builder((Context)this.host)
+                        .setTitle((CharSequence)("权限确认 · " + spec.name))
+                        .setView((View)sv)
+                        .setPositiveButton((CharSequence)"永久允许", (d, w) -> {
+                            result[0] = ToolRegistry.ALLOW_ALWAYS;
+                            latch.countDown();
+                        })
+                        .setNeutralButton((CharSequence)"本次允许", (d, w) -> {
+                            result[0] = ToolRegistry.ALLOW_ONCE;
+                            latch.countDown();
+                        })
+                        .setNegativeButton((CharSequence)"拒绝", (d, w) -> {
+                            result[0] = ToolRegistry.DENY;
+                            latch.countDown();
+                        })
+                        .setOnCancelListener(d -> {
+                            result[0] = ToolRegistry.DENY;
+                            latch.countDown();
+                        })
+                        .create();
+                dlg.setCanceledOnTouchOutside(false);
+                dlg.show();
+            } catch (Exception e) {
+                result[0] = ToolRegistry.DENY;
+                latch.countDown();
+            }
+        });
+        try {
+            if (!latch.await(300, TimeUnit.SECONDS)) {
+                this.ui.post(() -> this.toast("工具授权超时，已拒绝"));
+                return ToolRegistry.DENY;
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return ToolRegistry.DENY;
+        }
+        return result[0];
+    }
+
+    /** 调用 AgentEngine 执行一轮完整的多步 Agent 任务。 */
     private void runConversation(final AiChatClient.CancelToken token) {
         try {
-            for (int round = 0; round < 12; ++round) {
-                if (token.isCancelled()) throw new IOException("已取消");
-                final AssistantHolder[] holderRef = new AssistantHolder[1];
-                this.runOnMainBlocking(() -> {
-                    if (this.messages.isEmpty()) this.updateWelcomeVisibility();
-                    holderRef[0] = this.addAssistantView(true, true);
-                });
-                final AssistantHolder holder = holderRef[0];
-                ArrayList<AiMessage> request = new ArrayList<>();
-                request.add(AiMessage.system(this.buildSystemPrompt()));
-                synchronized (this.messages) {
-                    request.addAll(this.messages);
-                }
-                AiChatClient.Result res;
-                try {
-                    res = this.client.chat(this.config, request, AiWorkspace.toolDefinitions(), new AiChatClient.StreamListener() {
-                        @Override
-                        public void onDelta(String contentDelta) {
-                            AiStudioView.this.ui.post(() -> {
-                                holder.content.append(contentDelta);
-                                holder.state.setText("正在生成…");
-                                holder.update();
-                            });
-                        }
-
-                        @Override
-                        public void onReasoningDelta(String reasoningDelta) {
-                            AiStudioView.this.ui.post(() -> {
-                                holder.reasoning.append(reasoningDelta);
-                                holder.state.setText("正在思考…");
-                                holder.collapsedReason = false;
-                                holder.update();
-                            });
-                        }
-
-                        @Override
-                        public void onToolName(String id, String name) {
-                            AiStudioView.this.ui.post(() -> holder.state.setText("准备调用工具：" + name));
-                        }
-                    }, token);
-                } catch (Exception e) {
-                    if (token.isCancelled()) {
-                        this.runOnMainBlocking(() -> {
-                            holder.finished = true;
-                            holder.state.setText("AI · 已停止");
-                            if (holder.content.length() == 0) holder.contentView.setVisibility(View.GONE);
-                        });
-                        return;
-                    }
-                    String em = this.friendlyError(e);
-                    this.runOnMainBlocking(() -> {
-                        this.chatBox.removeView(holder.card);
-                        this.addErrorView(em);
-                    });
-                    return;
-                }
-
-                final AiMessage assistant = res.message;
-                this.runOnMainBlocking(() -> {
-                    holder.setFinal(assistant);
-                    synchronized (this.messages) {
-                        this.messages.add(assistant);
-                    }
-                    this.saveSession();
-                });
-                if (assistant.toolCalls == null || assistant.toolCalls.isEmpty()) return;
-
-                for (final AiMessage.ToolCall tc : assistant.toolCalls) {
-                    if (token.isCancelled()) throw new IOException("已取消");
-                    this.runOnMainBlocking(() -> this.addSystemNote("执行工具 " + tc.name + "…"));
-                    ArrayList<AiWorkspace.Change> made = new ArrayList<>();
-                    String toolResult = this.workspace.executeTool(tc.name, tc.arguments, made);
-                    final AiWorkspace.Change change = made.isEmpty() ? null : made.get(made.size() - 1);
-                    if (change != null) this.changeByCallId.put(tc.id, change);
-                    this.resultByCallId.put(tc.id, toolResult);
-                    final AiMessage toolMsg = AiMessage.toolResult(tc.id, tc.name, toolResult);
-                    this.runOnMainBlocking(() -> {
-                        synchronized (this.messages) {
-                            this.messages.add(toolMsg);
-                        }
-                        this.addToolRow(tc.name, tc.arguments, toolResult, change, true);
-                        this.updateChangeCount();
-                        this.saveSession();
-                        if (change != null) this.notifyFileChanged(change.path);
-                    });
-                }
+            final AiWorkspace ws = this.workspace;
+            if (ws == null) {
+                this.runOnMainBlocking(() -> this.addErrorView("AI 工作区未初始化"));
+                return;
             }
-            this.runOnMainBlocking(() -> this.addSystemNote("已达到单轮最大工具调用次数（12 轮），已停止。可继续发送指令。"));
+            final AgentEngine engine = new AgentEngine(this.host, ws, this.tools, this.profiles, this.memory, this.skills, this.subAgents, this.checkpoints);
+            final AgentEngine.Options opt = new AgentEngine.Options();
+            opt.mode = this.agentMode;
+            opt.maxRounds = this.agentMaxRounds();
+            opt.maxTotalTokens = this.agentBudget();
+            opt.compact = this.agentCompact();
+            opt.systemPrompt = this.buildSystemPrompt();
+            final AssistantHolder[] holderRef = new AssistantHolder[1];
+            AgentEngine.Listener listener = new AgentEngine.Listener() {
+                @Override
+                public void onRoundStart(int round) {
+                    AiStudioView.this.runOnMainBlocking(() -> {
+                        if (AiStudioView.this.messages.isEmpty()) AiStudioView.this.updateWelcomeVisibility();
+                        holderRef[0] = AiStudioView.this.addAssistantView(true, true);
+                    });
+                }
+
+                @Override
+                public void onDelta(final String d) {
+                    AiStudioView.this.ui.post(() -> {
+                        AssistantHolder h = holderRef[0];
+                        if (h == null) return;
+                        h.content.append(d);
+                        h.state.setText("正在生成…");
+                        h.update();
+                    });
+                }
+
+                @Override
+                public void onReasoning(final String d) {
+                    AiStudioView.this.ui.post(() -> {
+                        AssistantHolder h = holderRef[0];
+                        if (h == null) return;
+                        h.reasoning.append(d);
+                        h.state.setText("正在思考…");
+                        h.collapsedReason = false;
+                        h.update();
+                    });
+                }
+
+                @Override
+                public void onAssistantFinal(final AiMessage m, int round) {
+                    AiStudioView.this.runOnMainBlocking(() -> {
+                        AssistantHolder h = holderRef[0];
+                        if (h != null) h.setFinal(m);
+                        AiStudioView.this.saveSession();
+                        if (m.toolCalls != null) {
+                            for (AiMessage.ToolCall tc : m.toolCalls) AiStudioView.this.addSystemNote("调用工具：" + tc.name);
+                        }
+                    });
+                }
+
+                @Override
+                public void onToolStart(String name, String args) {
+                }
+
+                @Override
+                public void onToolResult(final String callId, final String name, final String args, final String result, final AiWorkspace.Change change) {
+                    AiStudioView.this.runOnMainBlocking(() -> {
+                        if (change != null) AiStudioView.this.changeByCallId.put(callId, change);
+                        AiStudioView.this.resultByCallId.put(callId, result);
+                        AiStudioView.this.addToolRow(name, args, result, change, true);
+                        AiStudioView.this.updateChangeCount();
+                        AiStudioView.this.saveSession();
+                        if (change != null) AiStudioView.this.notifyFileChanged(change.path);
+                    });
+                }
+
+                @Override
+                public void onSystemNote(final String text) {
+                    AiStudioView.this.ui.post(() -> AiStudioView.this.addSystemNote(text));
+                }
+
+                @Override
+                public void onError(final String message) {
+                    AiStudioView.this.ui.post(() -> AiStudioView.this.addErrorView(message));
+                }
+
+                @Override
+                public void onDone(final AgentEngine.Stats st) {
+                    AiStudioView.this.runOnMainBlocking(() -> {
+                        AiStudioView.this.lastPromptTokens += st.promptTokens;
+                        AiStudioView.this.lastCompletionTokens += st.completionTokens;
+                        AiStudioView.this.lastRoundMs = st.elapsedMs;
+                        if (AiStudioView.this.cancelToken == token) {
+                            AiStudioView.this.setBusyUi(false);
+                            AiStudioView.this.cancelToken = null;
+                        }
+                        AiStudioView.this.updateWelcomeVisibility();
+                        AiStudioView.this.refreshHeader();
+                        if (!st.cancelled && st.lastError != null && !st.lastError.isEmpty()) {
+                            AiStudioView.this.toast("请求失败，详见对话中的错误提示");
+                        } else if (!st.cancelled && st.rounds > 0) {
+                            int tk = st.promptTokens + st.completionTokens;
+                            AiStudioView.this.toast("完成 " + st.rounds + " 轮 · " + st.elapsedMs + " ms" + (tk > 0 ? " · tokens " + tk : ""));
+                        }
+                    });
+                }
+            };
+            engine.run(this.config, opt, this.messages, listener, token);
         } catch (Exception e) {
-            if (!token.isCancelled()) {
-                String em = this.friendlyError(e);
-                this.runOnMainBlocking(() -> this.addErrorView(em));
-            }
+            this.runOnMainBlocking(() -> this.addErrorView(e.getMessage() == null ? e.toString() : e.getMessage()));
         } finally {
             this.runOnMainBlocking(() -> {
                 if (this.cancelToken == token) {
@@ -942,6 +1180,10 @@ extends LinearLayout {
     private String buildSystemPrompt() {
         List<AiWorkspace.FileItem> items;
         StringBuilder sb = new StringBuilder();
+        String customPrompt = this.agentPrefs().getString("system_prompt", "");
+        if (customPrompt != null && !customPrompt.trim().isEmpty()) {
+            sb.append("【自定义系统提示词】\n").append(customPrompt.trim()).append("\n\n");
+        }
         sb.append("\u4f60\u662f\u96c6\u6210\u5728 Android \u5f00\u53d1\u5e94\u7528 VS Code PE \u91cc\u7684 AI \u534f\u540c\u7f16\u7a0b\u52a9\u624b\uff0c\u53ef\u4ee5\u8c03\u7528\u5de5\u5177\u76f4\u63a5\u8bfb\u5199\u7528\u6237\u5f53\u524d\u5de5\u4f5c\u533a\u3002\n");
         sb.append("\u5de5\u4f5c\u533a\u6839\u76ee\u5f55\uff1a").append(this.workspace.rootPath()).append("\n");
         if (this.currentFileRel != null && !this.currentFileRel.isEmpty()) {
@@ -1236,6 +1478,9 @@ extends LinearLayout {
         box.addView((View)this.label("\u6a21\u578b\u540d\u79f0"));
         EditText model = this.field(this.config.model, 1);
         box.addView((View)model);
+        box.addView((View)this.label("\u63a5\u53e3\u534f\u8bae\uff08openai / anthropic / gemini\uff09"));
+        EditText apiType = this.field(this.config.apiType == null ? "openai" : this.config.apiType, 1);
+        box.addView((View)apiType);
         box.addView((View)this.label("\u5de5\u4f5c\u533a\u6839\u76ee\u5f55\uff08\u7559\u7a7a = \u9ed8\u8ba4\u5de5\u4f5c\u533a\uff09"));
         EditText ws = this.field(this.workspace == null ? this.config.effectiveWorkspaceRoot((Context)this.host) : this.workspace.rootPath(), 1);
         box.addView((View)ws);
@@ -1257,9 +1502,20 @@ extends LinearLayout {
             this.config.endpoint = AiConfig.normalizeEndpoint(ep.getText().toString());
             this.config.apiKey = key.getText().toString().trim();
             this.config.model = model.getText().toString().trim();
+            this.config.apiType = apiType.getText().toString().trim();
+            if (this.config.apiType.isEmpty()) this.config.apiType = "openai";
             this.config.workspaceRoot = rootRaw = ws.getText().toString().trim();
             this.config.extraHeaders = headers.getText().toString().trim();
             this.config.save((Context)this.host);
+            if (this.profiles != null) {
+                ModelProfiles.Profile ap = this.profiles.active();
+                ap.endpoint = this.config.endpoint;
+                ap.keys = this.config.apiKey;
+                ap.model = this.config.model;
+                ap.extraHeaders = this.config.extraHeaders;
+                ap.apiType = this.config.apiType;
+                this.profiles.upsert(ap);
+            }
             this.workspace = new AiWorkspace(new File(this.config.effectiveWorkspaceRoot((Context)this.host)));
             this.refreshHeader();
             if (this.welcomeCard != null && this.messages.isEmpty()) {
@@ -1304,9 +1560,40 @@ extends LinearLayout {
             try (FileOutputStream out = new FileOutputStream(this.sessionFile);){
                 out.write(data);
             }
+            this.persistAgentSession();
         }
         catch (Exception exception) {
             // empty catch block
+        }
+    }
+
+    /** 同步保存到多会话存储（files/agent/sessions）。 */
+    private void persistAgentSession() {
+        if (this.sessions == null || this.messages.isEmpty()) return;
+        try {
+            if (this.sessionId == null || this.sessionId.isEmpty()) this.sessionId = "s" + System.currentTimeMillis();
+            SessionStore.Session s = this.sessions.load(this.sessionId);
+            if (s == null) {
+                s = new SessionStore.Session();
+                s.id = this.sessionId;
+            }
+            s.mode = this.agentMode == null ? "AGENT" : this.agentMode.name();
+            if (s.name == null || s.name.isEmpty()) {
+                String first = "";
+                for (AiMessage m : this.messages) {
+                    if ("user".equals(m.role) && m.content != null) {
+                        first = m.content.trim();
+                        break;
+                    }
+                }
+                if (!first.isEmpty()) s.name = first.length() > 24 ? first.substring(0, 24) + "…" : first;
+            }
+            s.messages.clear();
+            synchronized (this.messages) {
+                s.messages.addAll(this.messages);
+            }
+            this.sessions.save(s);
+        } catch (Exception ignored) {
         }
     }
 
@@ -1352,6 +1639,313 @@ extends LinearLayout {
         if (this.exec != null) {
             this.exec.shutdownNow();
         }
+        try {
+            if (this.tts != null) this.tts.shutdown();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    // ===== 供 AgentPanels / MainActivity 调用的入口 =====
+
+    Activity act() {
+        return this.host;
+    }
+
+    AiConfig cfg() {
+        return this.config;
+    }
+
+    AiWorkspace ws() {
+        return this.workspace;
+    }
+
+    List<AiMessage> msgs() {
+        return this.messages;
+    }
+
+    ExecutorService execSvc() {
+        return this.exec;
+    }
+
+    void uiPost(Runnable r) {
+        this.ui.post(r);
+    }
+
+    void setInputText(String s) {
+        this.ui.post(() -> {
+            if (this.input == null) return;
+            this.input.setText((CharSequence)(s == null ? "" : s));
+            this.input.setSelection(this.input.getText().length());
+            this.input.requestFocus();
+        });
+    }
+
+    void uiNote(String s) {
+        this.addSystemNote(s);
+    }
+
+    void uiToast(String s) {
+        this.toast(s);
+    }
+
+    void uiRefresh() {
+        this.refreshHeader();
+        this.updateChangeCount();
+    }
+
+    void uiSave() {
+        this.saveSession();
+    }
+
+    void uiRebuild() {
+        this.rebuildChat();
+    }
+
+    void uiNotify(String rel) {
+        this.notifyFileChanged(rel);
+    }
+
+    void uiStartRound() {
+        this.startConversationRound();
+    }
+
+    void uiShowSettings() {
+        this.showSettings();
+    }
+
+    /** 命令面板入口：打开模式选择。 */
+    public void openModePicker() {
+        AgentPanels.showModePicker(this);
+    }
+
+    /** 命令面板入口：打开 Agent 管理菜单。 */
+    public void openAgentMenu() {
+        AgentPanels.showAgentMenu(this);
+    }
+
+    /** 命令面板入口：重试上一轮。 */
+    public void retryLastRound() {
+        List<AiMessage> msgs = this.messages;
+        if (this.busy) {
+            this.toast("AI 正在执行，请先停止");
+            return;
+        }
+        int idx = -1;
+        synchronized (msgs) {
+            for (int i = msgs.size() - 1; i >= 0; i--) {
+                if ("user".equals(msgs.get(i).role)) {
+                    idx = i;
+                    break;
+                }
+            }
+            if (idx < 0) {
+                this.toast("没有可重试的消息");
+                return;
+            }
+            while (msgs.size() > idx + 1) msgs.remove(msgs.size() - 1);
+        }
+        this.rebuildChat();
+        this.saveSession();
+        this.addSystemNote("正在重试上一轮请求…");
+        this.startConversationRound();
+    }
+
+    void setAgentMode(AgentMode m) {
+        if (m == null) return;
+        this.agentMode = m;
+        this.agentPrefs().edit().putString("mode", m.name()).apply();
+        if (this.modeBtn != null) this.modeBtn.setText((CharSequence)("模式 " + m.label));
+        this.refreshHeader();
+    }
+
+    /** 在工作流 / 子智能体完成后，把结果追加为一条助手消息。 */
+    void appendAssistantResult(final String text) {
+        this.ui.post(() -> {
+            AiMessage m = new AiMessage("assistant", text == null ? "" : text);
+            synchronized (this.messages) {
+                this.messages.add(m);
+            }
+            AssistantHolder h = this.addAssistantView(false, true);
+            h.setFinal(m);
+            this.updateWelcomeVisibility();
+            this.saveSession();
+        });
+    }
+
+    /** 打开一条历史会话（会话管理界面调用）。 */
+    void openSession(final SessionStore.Session s) {
+        this.ui.post(() -> {
+            if (s == null) return;
+            this.sessionId = s.id;
+            this.setAgentMode(AgentMode.fromName(s.mode));
+            synchronized (this.messages) {
+                this.messages.clear();
+                this.messages.addAll(s.messages);
+            }
+            this.rebuildChat();
+            this.refreshHeader();
+            this.toast("已打开会话：" + s.name);
+        });
+    }
+
+    public boolean handleActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_VOICE) {
+            if (resultCode == Activity.RESULT_OK && data != null) {
+                ArrayList<String> res = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                if (res != null && !res.isEmpty()) {
+                    String t = res.get(0);
+                    String cur = this.input.getText() == null ? "" : this.input.getText().toString();
+                    this.input.setText((CharSequence)(cur + t));
+                    this.input.setSelection(this.input.getText().length());
+                    this.toast("已识别：" + t);
+                }
+            } else {
+                this.toast("未识别到语音");
+            }
+            return true;
+        }
+        if (requestCode == REQ_IMAGE) {
+            if (resultCode == Activity.RESULT_OK && data != null && data.getData() != null) {
+                this.attachImage(data.getData());
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /** 系统语音识别输入（RecognizerIntent，无需额外权限）。 */
+    void startVoiceInput() {
+        try {
+            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN");
+            i.putExtra(RecognizerIntent.EXTRA_PROMPT, "说出要输入的内容");
+            if (i.resolveActivity(this.host.getPackageManager()) == null) {
+                this.toast("设备没有可用的语音识别服务");
+                return;
+            }
+            this.host.startActivityForResult(i, REQ_VOICE);
+        } catch (Exception e) {
+            this.toast("无法启动语音识别：" + e.getMessage());
+        }
+    }
+
+    /** 选择图片作为下一条消息的视觉附件。 */
+    void pickImage() {
+        try {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("image/*");
+            this.host.startActivityForResult(i, REQ_IMAGE);
+        } catch (Exception e) {
+            this.toast("无法打开图片选择器：" + e.getMessage());
+        }
+    }
+
+    /** 应用一个模型档案到当前聊天配置。 */
+    void applyProfile(ModelProfiles.Profile p) {
+        if (p == null) return;
+        String type = p.apiType == null || p.apiType.isEmpty() ? "openai" : p.apiType;
+        this.config.apiType = type;
+        if ("openai".equalsIgnoreCase(type)) this.config.endpoint = AiConfig.normalizeEndpoint(p.endpoint);
+        else this.config.endpoint = p.endpoint == null ? "" : p.endpoint.trim();
+        String[] keys = p.keyList();
+        this.config.apiKey = keys.length > 0 ? keys[0] : "";
+        this.config.model = p.model;
+        this.config.extraHeaders = p.extraHeaders;
+        this.config.save((Context)this.host);
+        if (this.profiles != null) this.profiles.setActive(p.name);
+        this.refreshHeader();
+    }
+
+    /** 新建一个空白会话。 */
+    public void startNewSession() {
+        this.ui.post(() -> {
+            this.sessionId = "s" + System.currentTimeMillis();
+            synchronized (this.messages) {
+                this.messages.clear();
+            }
+            this.changeByCallId.clear();
+            this.resultByCallId.clear();
+            this.rebuildChat();
+            this.updateWelcomeVisibility();
+            this.refreshHeader();
+            this.toast("已新建会话");
+        });
+    }
+
+    void persistSessionNow() {
+        this.persistAgentSession();
+    }
+
+    private void attachImage(Uri uri) {
+        try {
+            java.io.InputStream in = this.host.getContentResolver().openInputStream(uri);
+            if (in == null) {
+                this.toast("无法读取图片");
+                return;
+            }
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                bos.write(buf, 0, n);
+                if (bos.size() > 4 * 1024 * 1024) break;
+            }
+            in.close();
+            byte[] data = bos.toByteArray();
+            if (data.length == 0) {
+                this.toast("图片为空");
+                return;
+            }
+            String mime = this.host.getContentResolver().getType(uri);
+            if (mime == null || !mime.startsWith("image/")) mime = "image/png";
+            String b64 = android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP);
+            this.pendingImageDataUrl = "data:" + mime + ";base64," + b64;
+            this.addSystemNote("已附加图片（约 " + (data.length / 1024) + " KB），发送下一条消息时会一并提交给模型");
+        } catch (Exception e) {
+            this.toast("读取图片失败：" + e.getMessage());
+        }
+    }
+
+    /** 使用系统 TTS 朗读文本（长按助手回复触发）。 */
+    void speakText(String text) {
+        if (text == null || text.trim().isEmpty()) return;
+        final String t = text.length() > 4000 ? text.substring(0, 4000) : text;
+        try {
+            if (this.tts == null) {
+                this.tts = new TextToSpeech(this.host, status -> {
+                    this.ttsReady = status == TextToSpeech.SUCCESS;
+                    if (this.ttsReady) {
+                        try {
+                            int r = this.tts.setLanguage(Locale.CHINA);
+                            if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+                                this.tts.setLanguage(Locale.US);
+                            }
+                            this.tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "agent");
+                            this.ui.post(() -> this.toast("正在朗读"));
+                        } catch (Throwable ignored) {
+                        }
+                    } else {
+                        this.ui.post(() -> this.toast("设备没有可用的语音合成引擎"));
+                    }
+                });
+                this.toast("正在初始化语音合成…");
+            } else if (this.ttsReady) {
+                this.tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "agent");
+                this.toast("正在朗读");
+            } else {
+                this.toast("语音合成尚未就绪或不可用");
+            }
+        } catch (Throwable e) {
+            this.toast("语音合成不可用");
+        }
+    }
+
+    String agentStatsLine() {
+        String mode = this.agentMode == null ? "Agent" : this.agentMode.label;
+        int tk = this.lastPromptTokens + this.lastCompletionTokens;
+        return "模式 " + mode + " · 轮次上限 " + this.agentMaxRounds() + " · Token 预算 " + this.agentBudget() + (tk > 0 ? " · 本次已用 " + tk + " tokens" : "") + (this.lastRoundMs > 0 ? " · 上轮耗时 " + this.lastRoundMs + " ms" : "");
     }
 
     private void toast(String s) {

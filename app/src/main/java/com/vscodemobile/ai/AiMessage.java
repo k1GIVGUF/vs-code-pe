@@ -19,6 +19,8 @@ public final class AiMessage {
     public String reasoning;
     public String toolCallId;
     public String name;
+    /** 可选：用户消息附带的图片（data URL，仅视觉模型使用） */
+    public String imageDataUrl;
     public List<ToolCall> toolCalls = new ArrayList<ToolCall>();
 
     public AiMessage() {
@@ -79,7 +81,22 @@ public final class AiMessage {
                 }
                 o.put("content", (Object)(this.content == null ? "" : this.content));
             } else {
-                o.put("content", (Object)(this.content == null ? "" : this.content));
+                if ("user".equals(this.role) && this.imageDataUrl != null && !this.imageDataUrl.isEmpty()) {
+                    JSONArray parts = new JSONArray();
+                    JSONObject tp = new JSONObject();
+                    tp.put("type", "text");
+                    tp.put("text", this.content == null ? "" : this.content);
+                    parts.put(tp);
+                    JSONObject ip = new JSONObject();
+                    ip.put("type", "image_url");
+                    JSONObject iu = new JSONObject();
+                    iu.put("url", this.imageDataUrl);
+                    ip.put("image_url", iu);
+                    parts.put(ip);
+                    o.put("content", parts);
+                } else {
+                    o.put("content", (Object)(this.content == null ? "" : this.content));
+                }
             }
         }
         catch (Exception exception) {

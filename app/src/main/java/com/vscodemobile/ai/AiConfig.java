@@ -17,6 +17,8 @@ public final class AiConfig {
     public String apiKey = "";
     public String model = "gpt-4o-mini";
     public String extraHeaders = "";
+    /** 接口协议类型：openai（默认，OpenAI 兼容）/ anthropic / gemini */
+    public String apiType = "openai";
     public String workspaceRoot = "";
 
     public static AiConfig load(Context c) {
@@ -26,12 +28,13 @@ public final class AiConfig {
         cfg.apiKey = sp.getString("ai_key", "");
         cfg.model = sp.getString("ai_model", cfg.model);
         cfg.extraHeaders = sp.getString("ai_headers", "");
+        cfg.apiType = sp.getString("ai_api_type", "openai");
         cfg.workspaceRoot = sp.getString("ai_workspace_root", "");
         return cfg;
     }
 
     public void save(Context c) {
-        c.getSharedPreferences("vscode_mobile", 0).edit().putString("ai_endpoint", this.endpoint).putString("ai_key", this.apiKey).putString("ai_model", this.model).putString("ai_headers", this.extraHeaders).putString("ai_workspace_root", this.workspaceRoot).apply();
+        c.getSharedPreferences("vscode_mobile", 0).edit().putString("ai_endpoint", this.endpoint).putString("ai_key", this.apiKey).putString("ai_model", this.model).putString("ai_headers", this.extraHeaders).putString("ai_api_type", this.apiType).putString("ai_workspace_root", this.workspaceRoot).apply();
     }
 
     public boolean isConfigured() {
