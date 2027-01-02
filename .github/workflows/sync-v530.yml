@@ -1,4 +1,4 @@
-name: Sync source v5.3.0 (MIT + No Cloud / .vscm prompt)
+name: Sync source v5.4.0 (Plugin System Edition)
 
 on:
   push:
@@ -17,22 +17,23 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Download and sync v5.3.0 source (no APK, no toolchain payload)
+      - name: Download and sync v5.4.0 source (no APK, no toolchain payload)
         run: |
           set -euo pipefail
-          curl -fL --retry 8 --retry-all-errors --retry-delay 5 --max-time 600 \
-            -o /tmp/src.zip "https://aka.doubaocdn.com/s/yqWHvaKyLF"
-          echo "bce12cc475abaddd781d3cac2f74aaf21483d44613393d0f95e2197d54906666  /tmp/src.zip" | sha256sum -c -
+          curl -fL --retry 8 --retry-all-errors --retry-delay 5 --max-time 600 -o /tmp/src.zip "https://aka.doubaocdn.com/s/SmEqbuqAhF"
+          echo "476715a760ddce3ab3028ac9c57502c083b4be7540041a9a8817fb894534dd46  /tmp/src.zip" | sha256sum -c -
           rm -rf /tmp/src && mkdir -p /tmp/src
           unzip -q /tmp/src.zip -d /tmp/src
           rsync -a --delete --exclude='.git' --exclude='.github' /tmp/src/ ./
           # 仓库只保留源码、协议与文档，禁止出现 APK / 1GB 工具链
-          find . -path ./.git -prune -o -type f \( -name '*.apk' -o -name '*.idsig' -o -name '*.pak' \) -exec rm -f {} +
+          find . -path ./.git -prune -o -type f -name '*.apk' -exec rm -f {} +
+          find . -path ./.git -prune -o -type f -name '*.idsig' -exec rm -f {} +
+          find . -path ./.git -prune -o -type f -name '*.pak' -exec rm -f {} +
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if ! git diff --cached --quiet; then
-            git commit -m "release: VS Code PE v5.3.0（等宽字体修复 / 字体导入 / 快捷符号自定义 / 补全收藏置顶 / 内部插件 .vscm）+ MIT + No Cloud 协议"
+            git commit -m "release: VS Code PE v5.4.0（插件系统专版：ZIP 插件包 / JS·Shell·C++ 全兼容 / 插件中心新建·导入·改本体）"
             git push
           else
             echo "source already up to date"
