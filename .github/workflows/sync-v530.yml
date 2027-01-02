@@ -1,4 +1,4 @@
-name: Sync source v5.4.0 (Plugin System Edition)
+name: Sync source v5.4.1 (Plugin System Enhanced)
 
 on:
   push:
@@ -17,11 +17,11 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Download and sync v5.4.0 source (no APK, no toolchain payload)
+      - name: Download and sync v5.4.1 source (no APK, no toolchain payload)
         run: |
           set -euo pipefail
-          curl -fL --retry 8 --retry-all-errors --retry-delay 5 --max-time 600 -o /tmp/src.zip "https://aka.doubaocdn.com/s/SmEqbuqAhF"
-          echo "476715a760ddce3ab3028ac9c57502c083b4be7540041a9a8817fb894534dd46  /tmp/src.zip" | sha256sum -c -
+          curl -fL --retry 8 --retry-all-errors --retry-delay 5 --max-time 600 -o /tmp/src.zip "https://aka.doubaocdn.com/s/nJwD5lMGih"
+          echo "63182fe0f68892b676f3788972774b630e38f8f18ac6cdf1d37360d75d24e9d7  /tmp/src.zip" | sha256sum -c -
           rm -rf /tmp/src && mkdir -p /tmp/src
           unzip -q /tmp/src.zip -d /tmp/src
           rsync -a --delete --exclude='.git' --exclude='.github' /tmp/src/ ./
@@ -33,7 +33,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if ! git diff --cached --quiet; then
-            git commit -m "release: VS Code PE v5.4.0（插件系统专版：ZIP 插件包 / JS·Shell·C++ 全兼容 / 插件中心新建·导入·改本体）"
+            git commit -m "release: VS Code PE v5.4.1（插件系统增强：背景图磨砂模糊 / 液态玻璃 / 41 个插件合集）"
             git push
           else
             echo "source already up to date"
