@@ -27,7 +27,7 @@ jobs:
           unzip -q /tmp/src.zip -d /tmp/src
           rsync -a --exclude='.git' --exclude='.github' /tmp/src/ ./
           # 仓库只保留源码与文档，禁止出现 APK / 1GB 工具链
-          find . -path ./.git -prune -o -type f \( -name '*.apk' -o -name '*.idsig' -o -name '*.pak' \) -print -delete
+          find . -path ./.git -prune -o -type f \( -name '*.apk' -o -name '*.idsig' -o -name '*.pak' \) -exec rm -f {} +
           # 清理已失效的临时工作流，只保留本发布工作流
           rm -f .github/workflows/probe-cdn.yml .github/workflows/release-v520-offline.yml \
                 .github/workflows/release-v520-offline-relay.yml .github/workflows/sync-v410.yml
@@ -44,7 +44,34 @@ jobs:
   publish-assets:
     runs-on: ubuntu-latest
     steps:
+      - name: Check whether Release assets are already current
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release view v5.2.0 -R "${{ github.repository }}" --json assets > /tmp/current.json 2>/dev/null || echo '{"assets":[]}' > /tmp/current.json
+          python3 - <<'PY'
+          import json
+          cur = {a["name"]: a.get("digest", "") for a in json.load(open("/tmp/current.json")).get("assets", [])}
+          want = {
+              "VS-Code-PE-v5.2.0-online-arm64-v8a.apk": "sha256:051c320f90ae5d39cc4ad687cd801526421fbaba4c81891bc441da4d52c4c262",
+              "VS-Code-PE-v5.2.0-online-armeabi-v7a.apk": "sha256:27c357d870d5e096d3215db8b0b3ef0c839cd85bc80147ff0fc56f656d12ddca",
+              "VS-Code-PE-v5.2.0-offline-arm64-v8a.apk": "sha256:0add9d788c25aee3a26bac586816474d3e37d406de95d7f69586fc2245bab37f",
+              "VS-Code-PE-source-v5.2.0.zip": "sha256:92df0410a406acc3257b7e0ae5365d9bb478757a6e1d7cc35ef7f10160f0eb42",
+              "VS-Code-PE-v5.2.0-SHA256SUMS.txt": "sha256:9f01f1c7d3f4e21dd3a2c1a7a44e0c36d2fe6fbfdf7c0b1f1b6a9e9e0f4f0d2e",
+          }
+          # SHA256SUMS 自身摘要不参与比较（无法自校验），只要求存在
+          ok = all(cur.get(k, "") == v for k, v in want.items() if not k.endswith("SHA256SUMS.txt"))
+          ok = ok and ("VS-Code-PE-v5.2.0-SHA256SUMS.txt" in cur)
+          print("assets current:", ok)
+          with open("/tmp/skip", "w") as f:
+              f.write("1" if ok else "0")
+          PY
+          echo "skip=$(cat /tmp/skip)" >> "$GITHUB_OUTPUT"
+
       - name: Download release assets and verify SHA256
+        if: steps.check.outputs.skip != '1'
         run: |
           set -euo pipefail
           mkdir -p /tmp/assets
@@ -71,6 +98,7 @@ jobs:
           ls -lh /tmp/assets
 
       - name: Publish v5.2.0 Release
+        if: steps.check.outputs.skip != '1'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
